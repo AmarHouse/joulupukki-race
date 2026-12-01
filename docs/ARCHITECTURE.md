@@ -62,7 +62,7 @@ Constrói proceduralmente um vale circular (~2,4 km de circuito) representando a
 
 ## 4. Física de Voo e Telemetria (`src/physics/FlightController.ts`)
 
-* **Passo fixo de simulação (`FIXED_DT = 1 / 60`)** dentro de `GameCanvas.tsx` para estabilidade física independente da taxa de atualização do monitor.
+* **Passo fixo de simulação (`FLIGHT_FIXED_DT = 1 / 60`)** dentro de `GameCanvas.tsx`, com acumulador de tempo real para produzir a mesma velocidade a 10, 30, 60, 120 ou 144 fps. O acumulador é limpo na pausa/estúdio e uma suspensão longa da aba é limitada a `0,25s` para evitar um salto físico ao retomar.
 * **Controles de voo**:
   * Curvas com inclinação (*banking*), arfagem (*pitch*), freio aerodinâmico para precisão sobre casas, Turbo recarregável e manobra **Giro 360°** (*Barrel Roll*).
   * **Voo Livre (`freeFlightMode`)**: Amplia corredor lateral (`260m` vs `120m`), eleva o teto de voo (`215m` vs `168m`), acelera recarga do Turbo (`0.14/s`) e reduz cooldown do Giro 360° (`1.15s`).
@@ -77,13 +77,12 @@ Constrói proceduralmente um vale circular (~2,4 km de circuito) representando a
 ## 5. Estúdio de Vídeo HD 30fps (`src/video/` + `GameCanvas.tsx`)
 
 ### `CinematicDirector.ts`
-Responsável por transformar qualquer duração de voo em um vídeo de **15s, 30s, 45s, 1m ou Tudo**, respeitando o teto estrito de velocidade **`MAX_REPLAY_SPEEDUP = 1.45`**:
+Responsável por transformar qualquer duração de voo em um vídeo de **15s, 30s, 45s, 1m ou Tudo**, preservando sempre o movimento em **1,0x (tempo real)**:
 
-1. **Modo `Tudo` (`full`)**: Reproduz 100% do percurso em **1,0x** (tempo real).
+1. **Modo `Tudo` (`full`)**: Reproduz 100% do percurso em **1,0x**.
 2. **Presets curtos (`15s`–`60s`)**:
-   * Se `flightDuration <= targetDuration`: reproduz inteiro em **1,0x**.
-   * Se `flightDuration <= targetDuration * 1.45`: aplica aceleração contínua suave até no máximo **1,45x**, desacelerando para **1,08x** durante entregas e manobras.
-   * Se o voo for mais longo: ativa **Montagem de Destaques (*Highlight Montage*)** dividindo o tempo disponível em janelas cronológicas ao longo do voo (priorizando entregas, giros 360°, portais estelares e picos de curva/manobra), sempre abaixo de **1,45x**.
+   * Se o voo couber no preset: reproduz o percurso inteiro em **1,0x**, seguido do finale.
+   * Se o voo for mais longo: ativa **Montagem de Destaques (*Highlight Montage*)** com janelas cronológicas priorizando entregas, giros 360°, portais estelares e manobras. A duração é reduzida somente por cortes; nenhum clipe sofre aceleração ou câmera lenta.
 3. **Planos de Câmera Dinâmicos**:
    * `Abertura Panorâmica`, `Perseguição Épica`, `Travelling Lateral`, `Mergulho da Entrega`, `Plano da Varanda`, `Manobra · Giro 360°` e `Portal Estelar`.
    * Na primeira atualização após um corte (`isJumpCut`), a câmera e a posição do rastro estelar saltam instantaneamente sem interpolação residual.

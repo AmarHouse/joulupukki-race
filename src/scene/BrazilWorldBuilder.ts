@@ -2504,8 +2504,8 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
 
           const targetX = delivered ? kid.porchX : kid.homeX;
           const targetZ = delivered ? kid.porchZ : kid.homeZ;
-          kid.group.position.x = THREE.MathUtils.lerp(kid.group.position.x, targetX, dt * 3.2);
-          kid.group.position.z = THREE.MathUtils.lerp(kid.group.position.z, targetZ, dt * 3.2);
+          kid.group.position.x = THREE.MathUtils.damp(kid.group.position.x, targetX, 3.2, dt);
+          kid.group.position.z = THREE.MathUtils.damp(kid.group.position.z, targetZ, 3.2, dt);
 
           if (delivered) {
             kid.group.rotation.y = Math.sin(time * 2.4 + kid.phase) * 0.22;

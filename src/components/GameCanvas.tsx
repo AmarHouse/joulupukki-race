@@ -8,7 +8,11 @@ import { createProceduralTextures } from '../scene/ProceduralMaterials';
 import { buildJoulupukkiSleigh } from '../scene/SleighBuilder';
 import { buildBrazilChristmasWorld } from '../scene/BrazilWorldBuilder';
 import { ChristmasAssetBundle, loadChristmasAssets } from '../scene/ChristmasAssetLoader';
-import { FlightController } from '../physics/FlightController';
+import {
+  advanceFixedTimestep,
+  FlightController,
+  MAX_SIMULATION_FRAME_DT,
+} from '../physics/FlightController';
 import { ChristmasAudio } from '../audio/ChristmasAudio';
 import {
   buildReplayTimeline,
@@ -168,6 +172,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
     let cameraMode: CameraMode = 'chase';
     let freeFlightMode = false;
     let elapsedSeconds = 0;
+    let physicsAccumulator = 0;
+    let sceneTime = 0;
+    let lastFrameTimeMs: number | null = null;
 
     let externalAssets: ChristmasAssetBundle | null = null;
     let isRecordingVideo = false;
@@ -313,6 +320,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       flight.resetToStart();
       sleigh.setRemainingGiftRatio(1);
       elapsedSeconds = 0;
+      physicsAccumulator = 0;
+      sceneTime = 0;
+      lastFrameTimeMs = null;
       lastDeliveryBanner = null;
       phase = 'playing';
     };
@@ -372,7 +382,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         elapsedSeconds,
         recordedSeconds: flight.elapsedFlightTime,
         bestTimeSeconds,
-        speedKmh: Math.round(flight.speed * 3.8),
+        speedKmh: Math.round(flight.speed * 3.6),
         turboCharge: flight.turboCharge,
         rollReadyRatio: 1 - Math.min(1, flight.rollCooldown / (freeFlightMode ? 1.15 : 1.75)),
         isRolling: flight.rollTimer > 0,
@@ -422,7 +432,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         flight.flightEvents,
         durationPreset
       );
-      const totalFrames = Math.max(fps * 4, Math.ceil(timeline.videoDuration * fps));
+      const totalFrames = Math.max(fps * 4, Math.ceil(timeline.videoDuration * fps - 1e-9));
       const suffix = format === '16:9' ? '16x9-youtube' : '9x16-instagram';
       const durTag = durationPreset === 'full' ? 'completo' : durationPreset;
 
@@ -952,7 +962,6 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
     };
     window.addEventListener('resize', onResize);
 
-    const clock = new THREE.Clock();
     let frameId = 0;
     let disposed = false;
     let lastHudPush = 0;
@@ -980,7 +989,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
 
     const tick = () => {
       if (disposed) return;
+      const frameNowMs = performance.now();
+
       if (isRecordingVideo) {
+        // The studio has its own deterministic 30 fps clock; never catch it up here.
+        lastFrameTimeMs = frameNowMs;
+        physicsAccumulator = 0;
         if (isSoftwareGl) {
           frameId = window.setTimeout(tick, 120);
         } else {
@@ -988,14 +1002,19 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         }
         return;
       }
-      const rawDt = clock.getDelta();
-      const dt = Math.min(rawDt, 0.05);
-      const elapsed = clock.getElapsedTime();
 
-      if (phase !== 'paused' && phase !== 'studio') {
-        if (phase === 'playing') {
-          elapsedSeconds += dt;
-        }
+      if (lastFrameTimeMs === null) lastFrameTimeMs = frameNowMs;
+      const dt = THREE.MathUtils.clamp(
+        (frameNowMs - lastFrameTimeMs) / 1000,
+        0,
+        MAX_SIMULATION_FRAME_DT
+      );
+      lastFrameTimeMs = frameNowMs;
+
+      if (phase === 'paused' || phase === 'studio') {
+        physicsAccumulator = 0;
+      } else {
+        sceneTime += dt;
 
         const kbSteer =
           (keyInput['KeyD'] || keyInput['ArrowRight'] ? 1 : 0) -
@@ -1014,8 +1033,14 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           autoPilot: phase !== 'playing',
         };
 
-        flight.update(dt, activeInput, phase === 'playing', freeFlightMode);
-        world.update(elapsed, dt, flight.position);
+        // Physics and replay time always advance at 60 Hz, even at 10/120/144 Hz rendering.
+        physicsAccumulator = advanceFixedTimestep(physicsAccumulator, dt, (fixedDt) => {
+          if (phase === 'playing') elapsedSeconds += fixedDt;
+          flight.update(fixedDt, activeInput, phase === 'playing', freeFlightMode);
+        });
+
+        // Visual-only animation may render less often without changing gameplay speed.
+        world.update(sceneTime, dt, flight.position);
 
         sleigh.root.position.copy(flight.position);
         _sleighEuler.set(flight.pitch, flight.yaw, flight.bank, 'YXZ');
@@ -1023,7 +1048,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
 
         const speedNorm = THREE.MathUtils.clamp((flight.speed - 14) / 30, 0, 1);
         sleigh.updateAnimation(
-          elapsed,
+          sceneTime,
           speedNorm,
           activeInput.steer,
           activeInput.pitch,

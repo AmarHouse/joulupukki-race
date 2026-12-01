@@ -20,10 +20,38 @@ interface FallingGift {
   isPerfect: boolean;
 }
 
+export const FLIGHT_FIXED_DT = 1 / 60;
+export const MAX_SIMULATION_FRAME_DT = 0.25;
+const MAX_FIXED_STEPS_PER_FRAME = Math.ceil(MAX_SIMULATION_FRAME_DT / FLIGHT_FIXED_DT);
+
+/**
+ * Advances gameplay in fixed 60 Hz steps, independently of rendering speed.
+ * Long tab suspensions are capped to avoid a huge catch-up jump on resume.
+ */
+export function advanceFixedTimestep(
+  accumulator: number,
+  frameDt: number,
+  onStep: (dt: number) => void
+): number {
+  const safeFrameDt = Number.isFinite(frameDt)
+    ? THREE.MathUtils.clamp(frameDt, 0, MAX_SIMULATION_FRAME_DT)
+    : 0;
+  let remaining = Math.max(0, accumulator) + safeFrameDt;
+  let steps = 0;
+
+  while (remaining + 1e-9 >= FLIGHT_FIXED_DT && steps < MAX_FIXED_STEPS_PER_FRAME) {
+    onStep(FLIGHT_FIXED_DT);
+    remaining -= FLIGHT_FIXED_DT;
+    steps++;
+  }
+
+  return Math.max(0, remaining);
+}
+
 const FLIGHT_TUNING = {
-  cruise: 23.5,
-  brake: 13.0,
-  turbo: 42.0,
+  cruise: 18.5,
+  brake: 11.5,
+  turbo: 32.0,
   turnMul: 1.0,
   comboWindow: 18,
 };
@@ -299,7 +327,7 @@ export class FlightController {
       pitchIn = THREE.MathUtils.clamp(altDiff * 0.09, -0.8, 0.8);
     }
 
-    // Combo decay timer, Ring Chain timer, & Telemetry Recording (25 Hz)
+    // Combo decay timer, Ring Chain timer, & Telemetry Recording (20 Hz at fixed 60 Hz)
     if (isPlaying) {
       this.elapsedFlightTime += dt;
       this.keyframeAccum += dt;

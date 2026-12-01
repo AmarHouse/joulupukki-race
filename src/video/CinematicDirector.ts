@@ -43,8 +43,6 @@ export interface DirectorFrame {
   activeDelivery: DeliveryRecord | null;
 }
 
-const MAX_REPLAY_SPEEDUP = 1.45;
-
 function lerpAngle(a: number, b: number, t: number): number {
   let diff = b - a;
   while (diff > Math.PI) diff -= Math.PI * 2;
@@ -56,7 +54,6 @@ interface HighlightCandidate {
   flightStart: number;
   flightEnd: number;
   priority: number;
-  rate: number;
   kind: 'delivery' | 'maneuver' | 'cruise';
   delivery?: DeliveryRecord;
 }
@@ -116,7 +113,7 @@ function buildHighlightTimeline(
   const bodyEnd = Math.max(bodyStart + 0.5, flightDuration - 1.0);
   const bodySpan = Math.max(0.5, bodyEnd - bodyStart);
 
-  // Build bucketed highlight montage spanning the whole route at <= 1.4x speed
+  // Build a highlight montage spanning the route without changing natural motion speed.
   const avgClipVideo = preset === '15s' ? 2.4 : 2.9;
   const maxBuckets = Math.max(1, Math.round(availableForClips / avgClipVideo));
   const bucketCount = Math.min(maxBuckets, Math.max(1, Math.floor(bodySpan / 1.8)));
@@ -129,15 +126,14 @@ function buildHighlightTimeline(
     const bStart = Math.max(minAllowedFlight, bodyStart + (b * bodySpan) / bucketCount);
     const bEnd = Math.max(bStart + 0.6, bodyStart + ((b + 1) * bodySpan) / bucketCount);
 
-    // 1. Prefer deliveries in this time bucket (1.0x - 1.15x)
+    // 1. Prefer deliveries in this time bucket, always at natural 1.0x speed.
     const bucketDeliveries = sortedDeliveries.filter(
       (d) => d.t >= bStart && d.t <= bEnd
     );
     if (bucketDeliveries.length > 0) {
       const bestDel =
         bucketDeliveries.find((d) => d.isPerfect) ?? bucketDeliveries[0];
-      const rate = 1.08;
-      const flightSpan = Math.min(bEnd - bStart + 1.2, perClipVideo * rate);
+      const flightSpan = Math.min(bEnd - bStart + 1.2, perClipVideo);
       let fStart = Math.max(minAllowedFlight, bestDel.launchTime - Math.max(0.45, flightSpan * 0.35));
       let fEnd = Math.min(flightDuration, fStart + flightSpan);
       if (fEnd < bestDel.t + 0.6 && flightDuration >= bestDel.t + 0.6) {
@@ -149,7 +145,6 @@ function buildHighlightTimeline(
           flightStart: fStart,
           flightEnd: fEnd,
           priority: 100,
-          rate,
           kind: 'delivery',
           delivery: bestDel,
         });
@@ -158,13 +153,12 @@ function buildHighlightTimeline(
       }
     }
 
-    // 2. Otherwise prefer barrel rolls or star ring passes (1.25x - 1.35x)
+    // 2. Otherwise prefer barrel rolls or star ring passes, also at natural speed.
     const bucketEvent =
       sortedEvents.find((ev) => ev.type === 'roll' && ev.t >= bStart && ev.t <= bEnd) ??
       sortedEvents.find((ev) => ev.type === 'ring' && ev.t >= bStart && ev.t <= bEnd);
 
-    const rate = 1.28;
-    const flightSpan = Math.min(Math.max(1.0, bEnd - bStart), perClipVideo * rate);
+    const flightSpan = Math.min(Math.max(1.0, bEnd - bStart), perClipVideo);
     const centerT = bucketEvent
       ? bucketEvent.t
       : findBestManeuverPeakTime(keyframes, bStart, bEnd);
@@ -179,7 +173,6 @@ function buildHighlightTimeline(
       flightStart: fStart,
       flightEnd: fEnd,
       priority: bucketEvent ? 75 : 45,
-      rate,
       kind: bucketEvent ? 'maneuver' : 'cruise',
     });
     minAllowedFlight = fEnd;
@@ -187,7 +180,7 @@ function buildHighlightTimeline(
 
   for (const item of chosen) {
     const rawDur = Math.max(0.3, item.flightEnd - item.flightStart);
-    const clipVideoDur = Math.max(0.5, rawDur / Math.min(MAX_REPLAY_SPEEDUP, item.rate));
+    const clipVideoDur = Math.max(0.5, rawDur);
 
     segments.push({
       videoStart: vCursor,
@@ -211,16 +204,18 @@ function buildHighlightTimeline(
     vCursor += clipVideoDur;
   }
 
-  // Finale orbit at end of flight
-  const finaleFlightStart = Math.max(0, flightDuration - 1.1);
+  // Extend the finale backward when short highlight clips leave time in the preset.
+  // This fills the requested duration with natural motion, never slow motion or a frozen frame.
+  const actualFinaleDur = Math.max(finaleDur, targetSeconds - vCursor);
+  const finaleFlightStart = Math.max(0, flightDuration - actualFinaleDur);
   segments.push({
     videoStart: vCursor,
-    videoEnd: vCursor + finaleDur,
+    videoEnd: vCursor + actualFinaleDur,
     flightStart: finaleFlightStart,
     flightEnd: flightDuration,
     kind: 'finale',
   });
-  const videoDuration = vCursor + finaleDur;
+  const videoDuration = vCursor + actualFinaleDur;
 
   const getSegmentIndexAt = (vt: number): number => {
     for (let i = 0; i < segments.length; i++) {
@@ -311,113 +306,16 @@ export function buildReplayTimeline(
     };
   }
 
-  // If flight fits in targetSec with ONLY a gentle speedup (<= 1.45x max, keeping deliveries/rolls 1.0x),
-  // use smooth continuous time-warp. Otherwise, switch to highlight montage at 1.1x-1.35x so it NEVER looks 4x fast!
-  const availableBody = Math.max(4, targetSec - padTail);
-  if (flightDuration / availableBody > MAX_REPLAY_SPEEDUP) {
-    return buildHighlightTimeline(
-      preset,
-      targetSec,
-      keyframes,
-      sortedDeliveries,
-      sortedEvents,
-      flightDuration
-    );
-  }
-
-  const samples = 360;
-  const dtSample = flightDuration / samples;
-  const videoTimes: number[] = [0];
-  let accVideo = 0;
-
-  let protectedWindowTime = 0;
-  for (let i = 1; i <= samples; i++) {
-    const ft = (i - 0.5) * dtSample;
-    const nearAction =
-      sortedDeliveries.some((d) => ft >= d.launchTime - 0.65 && ft <= d.t + 1.55) ||
-      sortedEvents.some((ev) => ev.type === 'roll' && ft >= ev.t - 0.4 && ft <= ev.t + 1.1);
-    if (nearAction) protectedWindowTime += dtSample;
-  }
-
-  const cruiseFlight = Math.max(1, flightDuration - protectedWindowTime);
-  const desiredCruiseVideo = Math.max(2, availableBody - protectedWindowTime);
-  const cruiseSpeedup = THREE.MathUtils.clamp(
-    cruiseFlight / desiredCruiseVideo,
-    1.1,
-    MAX_REPLAY_SPEEDUP
-  );
-
-  for (let i = 1; i <= samples; i++) {
-    const ft = (i - 0.5) * dtSample;
-    const nearAction =
-      sortedDeliveries.some((d) => ft >= d.launchTime - 0.65 && ft <= d.t + 1.55) ||
-      sortedEvents.some((ev) => ev.type === 'roll' && ft >= ev.t - 0.4 && ft <= ev.t + 1.1);
-    const rate = nearAction ? 1.0 : cruiseSpeedup;
-    accVideo += dtSample / rate;
-    videoTimes.push(accVideo);
-  }
-
-  const totalWarped = accVideo;
-  const videoDuration = totalWarped + padTail;
-
-  const mapFlightToVideoTime = (ft: number): number => {
-    if (ft <= 0) return 0;
-    if (ft >= flightDuration) return totalWarped;
-    const exactIdx = (ft / flightDuration) * samples;
-    const idx0 = Math.min(samples - 1, Math.floor(exactIdx));
-    const alpha = exactIdx - idx0;
-    return THREE.MathUtils.lerp(videoTimes[idx0], videoTimes[idx0 + 1], alpha);
-  };
-
-  const mapVideoToFlightTime = (vt: number): number => {
-    if (vt <= 0) return 0;
-    if (vt >= totalWarped) return flightDuration;
-    let lo = 0;
-    let hi = samples;
-    while (lo < hi - 1) {
-      const mid = (lo + hi) >> 1;
-      if (videoTimes[mid] <= vt) lo = mid;
-      else hi = mid;
-    }
-    const v0 = videoTimes[lo];
-    const v1 = videoTimes[lo + 1];
-    const alpha = v1 > v0 ? (vt - v0) / (v1 - v0) : 0;
-    return (lo + alpha) * dtSample;
-  };
-
-  const cues: DeliveryAudioCue[] = sortedDeliveries.map((d) => ({
-    launchVideoT: mapFlightToVideoTime(d.launchTime),
-    landVideoT: mapFlightToVideoTime(d.t),
-    isPerfect: d.isPerfect,
-  }));
-
-  return {
+  // Longer flights become a montage of natural-speed clips. Never time-warp the replay:
+  // a 30 fps export must show the same motion speed on every device and in every preset.
+  return buildHighlightTimeline(
     preset,
+    targetSec,
     keyframes,
-    deliveries: sortedDeliveries,
-    events: sortedEvents,
-    segments: [
-      {
-        videoStart: 0,
-        videoEnd: totalWarped,
-        flightStart: 0,
-        flightEnd: flightDuration,
-        kind: 'cruise',
-      },
-      {
-        videoStart: totalWarped,
-        videoEnd: videoDuration,
-        flightStart: flightDuration,
-        flightEnd: flightDuration,
-        kind: 'finale',
-      },
-    ],
-    deliveryVideoCues: cues,
-    flightDuration,
-    videoDuration,
-    mapVideoToFlightTime,
-    getSegmentIndexAt: (vt: number) => (vt >= totalWarped ? 1 : 0),
-  };
+    sortedDeliveries,
+    sortedEvents,
+    flightDuration
+  );
 }
 
 export function sampleKeyframeAt(keyframes: FlightKeyframe[], flightTime: number): FlightKeyframe {

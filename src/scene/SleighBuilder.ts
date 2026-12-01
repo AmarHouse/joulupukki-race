@@ -632,8 +632,8 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
     // Subtle sleigh floating bounce, 360 barrel roll, + Santa lean into turns
     rollPivot.rotation.z = rollAngle;
     sleighBodyGroup.position.y = Math.sin(time * 3.4) * 0.06;
-    santaGroup.rotation.z = THREE.MathUtils.lerp(santaGroup.rotation.z, -steerInput * 0.22, 0.12);
-    santaGroup.rotation.x = THREE.MathUtils.lerp(santaGroup.rotation.x, pitchInput * 0.14, 0.12);
+    santaGroup.rotation.z = THREE.MathUtils.damp(santaGroup.rotation.z, -steerInput * 0.22, 7.5, dt);
+    santaGroup.rotation.x = THREE.MathUtils.damp(santaGroup.rotation.x, pitchInput * 0.14, 7.5, dt);
 
     // Galloping reindeer animation!
     const gallopRate = 6.5 + speedNorm * 6.0 + (isBoosting ? 4.0 : 0);
@@ -641,13 +641,14 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
       const p = time * gallopRate + r.phaseOffset;
       const bob = Math.sin(p) * 0.14;
       r.group.position.y = r.baseLocalPos.y + bob;
-      r.group.position.x = THREE.MathUtils.lerp(
+      r.group.position.x = THREE.MathUtils.damp(
         r.group.position.x,
         r.baseLocalPos.x + steerInput * (r.baseLocalPos.z < -6 ? 0.55 : 0.25),
-        0.1
+        6.5,
+        dt
       );
       r.group.rotation.x = Math.cos(p) * 0.14 + pitchInput * 0.22;
-      r.group.rotation.y = THREE.MathUtils.lerp(r.group.rotation.y, -steerInput * 0.22, 0.12);
+      r.group.rotation.y = THREE.MathUtils.damp(r.group.rotation.y, -steerInput * 0.22, 7.5, dt);
 
       // Front legs reach forward while back legs push backward
       const frontSwing = Math.sin(p) * 0.72;
@@ -697,9 +698,10 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
         trailPositions[idx + 1] += trailVel[idx + 1] * dt;
         trailPositions[idx + 2] += trailVel[idx + 2] * dt;
         const fade = trailLife[i];
-        trailColors[idx] *= 0.96 + 0.04 * fade;
-        trailColors[idx + 1] *= 0.96 + 0.04 * fade;
-        trailColors[idx + 2] *= 0.96 + 0.04 * fade;
+        const colorDecay = Math.pow(0.96 + 0.04 * fade, dt * 60);
+        trailColors[idx] *= colorDecay;
+        trailColors[idx + 1] *= colorDecay;
+        trailColors[idx + 2] *= colorDecay;
         if (fade <= 0.01) trailPositions[idx + 1] = -999;
       }
     }

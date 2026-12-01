@@ -26,7 +26,7 @@ O jogador pode cumprir a jornada de entregas manuais para as **14 casinhas ilumi
 * **Acesso a qualquer momento:** Disponível pelo botão **Estúdio** na barra superior durante o voo, pelo menu de Pausa ou automaticamente ao concluir as 14 entregas.
 * **Replay Determinístico:** Todo o percurso (posição, atitude, giros 360°, lançamentos e entregas) é gravado em memória a passo fixo para ser re-renderizado com qualidade máxima em **30 fps reais**.
 * **Direção Cinematográfica Automática:** Alterna planos dinâmicos (*Abertura Panorâmica*, *Perseguição Épica*, *Mergulho da Entrega*, *Manobra · Giro 360°*, *Portal Estelar*, *Travelling Lateral* e *Plano da Varanda*).
-* **Controle de Ritmo:** Opções de duração **15s**, **30s**, **45s**, **1m** ou **Tudo**. A velocidade nunca passa de **1,45x**; em voos longos, o diretor monta automaticamente um compacto de destaques mantendo o movimento natural.
+* **Controle de Ritmo:** Opções de duração **15s**, **30s**, **45s**, **1m** ou **Tudo**. Todo o movimento é preservado em **1,0x (velocidade real)**; em voos longos, o diretor monta automaticamente um compacto com cortes de destaques, nunca aceleração.
 * **Pipeline MP4 + Fallback:** Usa `WebCodecs` (`H.264` + `AAC`) com `mp4-muxer` para gerar `.mp4` em `1280×720` (`16:9`) ou `720×1280` (`9:16`), com fallback automático para `MediaRecorder` caso o navegador não suporte WebCodecs.
 * **Apoio Opcional via PIX:** Durante a renderização frame a frame do vídeo, exibe um bloco integrado com QR Code PIX estático (EMV) opcional para ajudar a manter a hospedagem e evolução independente do projeto.
 
@@ -89,7 +89,7 @@ O jogador pode cumprir a jornada de entregas manuais para as **14 casinhas ilumi
     │   ├── BrazilWorldBuilder.ts     # Terreno, rio, floresta, casinhas, vaga-lumes e portais
     │   └── SleighBuilder.ts          # Trenó, Papai Noel, presentes, 4 renas e rastro estelar
     ├── video/
-    │   ├── CinematicDirector.ts      # Timeline (<= 1.45x), seleção de destaques e câmeras
+    │   ├── CinematicDirector.ts      # Timeline sempre 1.0x, cortes de destaques e câmeras
     │   └── Mp4Encoder.ts             # Pipeline WebCodecs H.264/AAC + mp4-muxer
     ├── utils/
     │   └── pix.ts                    # Gerador de payload PIX estático (EMV + CRC16)
