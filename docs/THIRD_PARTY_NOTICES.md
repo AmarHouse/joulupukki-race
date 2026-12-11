@@ -16,6 +16,17 @@ The package is loaded lazily by `src/video/AacTrackEncoder.ts`, only when the
 browser cannot encode AAC through WebCodecs. The main application bundle does
 not include the WASM encoder.
 
+## Kenney Holiday Kit (CC0 1.0)
+
+- Source: https://kenney.nl/assets/holiday-kit
+- Author: Kenney (https://kenney.nl)
+- License: CC0 1.0 Universal (public domain, no attribution required)
+- Files used: `public/assets/christmas/lowpoly/reindeer.glb`,
+  `present-a-cube.glb`, `present-b-cube.glb`, `sled-long.glb`.
+- Usage: low-poly LODs for the performance mode. Reindeer 870 tris and
+  presents 238 tris replace the much heavier FBX props when the game is
+  running on software rendering or the user selects the low quality preset.
+
 ## mp4-muxer
 
 - Package: `mp4-muxer` 5.2.2 (MIT)

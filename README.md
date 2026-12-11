@@ -35,6 +35,12 @@ O jogador pode cumprir a jornada de entregas manuais para as **14 casinhas ilumi
 * Trilha instrumental contínua de **16 compassos** composta por **pads de cordas noturnas**, **arpejos de harpa/violão**, **melodia de celesta**, **cintilações estereofônicas de vaga-lumes/estrelas** e **reverberação por convolução (`ConvolverNode`)**, acompanhada por vento suave da serra, grilos, guizos das renas sincronizados ao galope e efeitos festivos.
 * Renderizada também offline via `OfflineAudioContext` para sincronizar música e efeitos diretamente na trilha AAC do vídeo MP4 exportado.
 
+### 5. Desempenho Adaptativo
+* **Detecção de GPU/software:** em máquinas sem aceleração gráfica o jogo entra em modo de desempenho, limita a renderização a 24 FPS, reduz a resolução interna e faz culling de casas distantes.
+* **Qualidade ajustável:** no menu de pausa, **Auto** busca a maior resolução que mantém 24 FPS; **Alta** (100%), **Média** (75%) e **Baixa** (50%) fixam a escala.
+* **LODs CC0:** no modo de desempenho, as renas usam o modelo low-poly do **Kenney Holiday Kit** (870 tris) e os presentes das casas usam os presents de 238 tris; o modo Alto mantém os modelos detalhados.
+* **Menu Principal** acessível pela pausa, pelo Estúdio e pela tela final, além de Reiniciar/Novo Voo.
+
 ---
 
 ## Controles

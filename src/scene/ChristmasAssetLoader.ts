@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
 export interface AnimatedGlbCharacter {
   scene: THREE.Group;
@@ -16,6 +17,11 @@ export interface ChristmasAssetBundle {
   giftBox1: THREE.Group | null;
   giftBox2: THREE.Group | null;
   giftSack: THREE.Group | null;
+  /** CC0 low-poly LODs (Kenney Holiday Kit) for the performance mode. */
+  lowSleigh: THREE.Group | null;
+  lowReindeer: THREE.Group | null;
+  lowGiftBox1: THREE.Group | null;
+  lowGiftBox2: THREE.Group | null;
   characters: AnimatedGlbCharacter[];
   dispose: () => void;
 }
@@ -46,6 +52,9 @@ export async function loadChristmasAssets(): Promise<ChristmasAssetBundle> {
   const texLoader = new THREE.TextureLoader();
   const fbxLoader = new FBXLoader();
   const gltfLoader = new GLTFLoader();
+  // Kenney's GLBs use EXT_meshopt_compression; without the decoder the loader
+  // rejects them and the low-poly LOD silently disappears.
+  gltfLoader.setMeshoptDecoder(MeshoptDecoder);
 
   const loadTexture = (url: string) =>
     new Promise<THREE.Texture>((resolve, reject) => {
@@ -72,7 +81,10 @@ export async function loadChristmasAssets(): Promise<ChristmasAssetBundle> {
           resolve({ scene: gltf.scene, animations: gltf.animations });
         },
         undefined,
-        reject
+        (err) => {
+          console.warn(`[ChristmasAssetLoader] Falha ao carregar GLB ${url}`, err);
+          reject(err);
+        }
       );
     });
 
@@ -145,6 +157,33 @@ export async function loadChristmasAssets(): Promise<ChristmasAssetBundle> {
     }
   }
 
+  // CC0 low-poly LODs from Kenney's Holiday Kit:
+  // reindeer 870 tris, presents 238 tris (vs 16.9k/25.4k FBX).
+  const LOW_PATH = `${BASE_PATH}/lowpoly`;
+  const lowResults = await Promise.allSettled([
+    loadGlb(`${LOW_PATH}/reindeer.glb`),
+    loadGlb(`${LOW_PATH}/present-a-cube.glb`),
+    loadGlb(`${LOW_PATH}/present-b-cube.glb`),
+    loadGlb(`${LOW_PATH}/sled-long.glb`),
+  ]);
+
+  const prepLowGlb = (
+    res: PromiseSettledResult<AnimatedGlbCharacter>
+  ): THREE.Group | null => {
+    if (res.status !== 'fulfilled') return null;
+    res.value.scene.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        const mesh = c as THREE.Mesh;
+        disposables.push(mesh.geometry);
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        mats.forEach((m) => disposables.push(m));
+      }
+    });
+    return res.value.scene;
+  };
+
+  const [lowReindeerRes, lowGift1Res, lowGift2Res, lowSleighRes] = lowResults;
+
   return {
     atlasTexture,
     atlasMaterial,
@@ -154,6 +193,10 @@ export async function loadChristmasAssets(): Promise<ChristmasAssetBundle> {
     giftBox1: prepFbx(gift1Res),
     giftBox2: prepFbx(gift2Res),
     giftSack: prepFbx(sackRes),
+    lowSleigh: prepLowGlb(lowSleighRes),
+    lowReindeer: prepLowGlb(lowReindeerRes),
+    lowGiftBox1: prepLowGlb(lowGift1Res),
+    lowGiftBox2: prepLowGlb(lowGift2Res),
     characters,
     dispose: () => disposables.forEach((d) => d.dispose()),
   };

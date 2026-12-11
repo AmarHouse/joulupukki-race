@@ -1,0 +1,16 @@
+Kenney Holiday Kit
+==================
+
+Source: https://kenney.nl/assets/holiday-kit
+Author: Kenney (https://kenney.nl)
+License: CC0 1.0 Universal (public domain)
+License deed: https://creativecommons.org/publicdomain/zero/1.0/
+
+Models included here:
+  - reindeer.glb (870 triangles)
+  - present-a-cube.glb (238 triangles)
+  - present-b-cube.glb (238 triangles)
+  - sled-long.glb (204 triangles)
+
+These are used as low-poly LODs in the game's performance mode. No attribution
+is required under CC0, but the source is credited here as good practice.

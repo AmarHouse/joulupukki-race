@@ -196,6 +196,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
     world.setPerformanceMode(wantsPerformanceMode());
 
     const sleigh = buildJoulupukkiSleigh(textures.softGlow);
+    sleigh.setPerformanceMode(wantsPerformanceMode());
     scene.add(sleigh.root);
     scene.add(sleigh.trailPoints);
 
@@ -533,6 +534,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           world.setStudioShadowMode(false);
           world.setPerformanceMode(wantsPerformanceMode());
           sleigh.setStudioShadowMode(false);
+          sleigh.setPerformanceMode(wantsPerformanceMode());
 
           applyRenderScale();
           camera.aspect = prevWidth / prevHeight;
@@ -564,6 +566,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           sleigh.santaGroup.visible = true;
           sleigh.root.visible = true;
           world.setPerformanceMode(false);
+          sleigh.setPerformanceMode(false);
           world.setFreeFlightVisuals(freeFlightMode || plan.deliveries.length === 0);
           world.resetTargets();
           sleigh.resetTrail();
@@ -1026,6 +1029,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         qualityCooldown = 0.7;
         applyRenderScale();
         world.setPerformanceMode(wantsPerformanceMode());
+        sleigh.setPerformanceMode(wantsPerformanceMode());
         pushHudNow();
       },
       goToMenu: () => {
@@ -1084,6 +1088,26 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         scene,
         worldRoot: world.root,
         renderer,
+        sleigh,
+        getLodState: () => {
+          const rows: unknown[] = [];
+          sleigh.reindeers.forEach((r, i) => {
+            r.group.children.forEach((c) => {
+              const box = new THREE.Box3().setFromObject(c);
+              const size = box.getSize(new THREE.Vector3());
+              rows.push({
+                i,
+                type: c.type,
+                name: c.name,
+                visible: c.visible,
+                scale: Number(c.scale.x.toFixed(3)),
+                pos: c.position.toArray().map((v) => Number(v.toFixed(2))),
+                size: size.toArray().map((v) => Number(v.toFixed(2))),
+              });
+            });
+          });
+          return rows;
+        },
       };
     }
 
@@ -1172,6 +1196,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         renderScale = next;
         applyRenderScale();
         world.setPerformanceMode(wantsPerformanceMode());
+        sleigh.setPerformanceMode(wantsPerformanceMode());
         qualityCooldown = 1.4;
         pushHudNow();
       }

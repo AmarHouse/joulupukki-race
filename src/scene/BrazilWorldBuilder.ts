@@ -2675,6 +2675,10 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
       rig.houseGroup.traverse((child) => {
         if (child.userData.performanceHidden) child.visible = !enabled;
       });
+      rig.house.giftSpotGroup.traverse((child) => {
+        if (child.userData.giftLodHigh) child.visible = !enabled;
+        if (child.userData.giftLodLow) child.visible = enabled;
+      });
     }
 
     root.traverse((obj) => {
@@ -2740,14 +2744,27 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
     externalAttached = true;
 
     houseRigs.forEach((rig, idx) => {
-      // Place Drive FBX gift boxes on the porch gift spot
+      // Place the detailed FBX gift on the porch gift spot (high quality) and
+      // the CC0 Kenney present as a 238-triangle LOD (performance mode).
       const giftModel = idx % 2 === 0 ? assets.giftBox1 : assets.giftBox2;
       if (giftModel) {
         const gClone = giftModel.clone();
         gClone.scale.setScalar(0.015);
         gClone.position.set(-1.1, 0, 0.5);
         gClone.rotation.y = idx * 0.6;
+        gClone.userData.giftLodHigh = true;
+        gClone.visible = !performanceMode;
         rig.house.giftSpotGroup.add(gClone);
+      }
+      const lowGiftModel = idx % 2 === 0 ? assets.lowGiftBox1 : assets.lowGiftBox2;
+      if (lowGiftModel) {
+        const lowClone = lowGiftModel.clone();
+        lowClone.scale.setScalar(1);
+        lowClone.position.set(-1.1, 0, 0.5);
+        lowClone.rotation.y = idx * 0.6;
+        lowClone.userData.giftLodLow = true;
+        lowClone.visible = performanceMode;
+        rig.house.giftSpotGroup.add(lowClone);
       }
 
       // Place animated rigged GLB character waving & celebrating in the yard!

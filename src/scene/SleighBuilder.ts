@@ -33,6 +33,7 @@ export interface SleighAssembly {
   ) => void;
   setRemainingGiftRatio: (ratio: number) => void;
   setStudioShadowMode: (enabled: boolean) => void;
+  setPerformanceMode: (enabled: boolean) => void;
   resetTrail: () => void;
   dispose: () => void;
 }
@@ -717,6 +718,16 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
   };
 
   let assetsAttached = false;
+  let externalSleigh: THREE.Group | null = null;
+  let externalSanta: THREE.Group | null = null;
+  let externalSack: THREE.Group | null = null;
+  const externalReindeer: Array<THREE.Group | null> = [];
+  const lowReindeerModels: Array<THREE.Group | null> = [];
+  const rudolphParts: THREE.Object3D[] = [];
+  let proceduralSantaParts: THREE.Object3D[] = [];
+  const proceduralReindeerParts: THREE.Object3D[][] = [];
+  let performanceMode = false;
+
   const attachExternalAssets = (assets: ChristmasAssetBundle) => {
     if (assetsAttached) return;
     assetsAttached = true;
@@ -728,10 +739,12 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
       model.rotation.y = Math.PI;
       model.position.set(0, 0.06, 0);
       sleighBodyGroup.add(model);
+      externalSleigh = model;
     }
 
     if (assets.santaModel) {
-      santaGroup.children.forEach((c) => {
+      proceduralSantaParts = santaGroup.children.slice();
+      proceduralSantaParts.forEach((c) => {
         c.visible = false;
       });
       const santa = assets.santaModel.clone();
@@ -739,6 +752,7 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
       santa.rotation.y = Math.PI;
       santa.position.set(0, -0.1, 0.06);
       santaGroup.add(santa);
+      externalSanta = santa;
     }
 
     if (assets.giftSack) {
@@ -747,40 +761,100 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
       sack.scale.setScalar(0.012);
       sack.position.set(0, 0.45, 1.12);
       sleighBodyGroup.add(sack);
+      externalSack = sack;
     }
 
-    if (assets.reindeerModel) {
-      reindeers.forEach((r, idx) => {
-        r.group.children.forEach((c) => {
-          c.visible = false;
-        });
-        const deer = assets.reindeerModel!.clone();
+    reindeers.forEach((r, idx) => {
+      proceduralReindeerParts[idx] = r.group.children.slice();
+      r.group.children.forEach((c) => {
+        c.visible = false;
+      });
+
+      if (assets.reindeerModel) {
+        const deer = assets.reindeerModel.clone();
         deer.scale.setScalar(0.0112);
         deer.rotation.y = Math.PI;
         deer.position.set(0, -0.58, 0);
         r.group.add(deer);
+        externalReindeer[idx] = deer;
+      }
 
-        if (idx === 3) {
-          const rNose = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.085, 8, 8)), rudolphNoseMat);
-          rNose.position.set(0, 0.74, -0.74);
-          const rGlow = new THREE.Sprite(
-            trackMat(
-              new THREE.SpriteMaterial({
-                map: glowTexture,
-                color: 0xff2244,
-                transparent: true,
-                opacity: 0.85,
-                blending: THREE.AdditiveBlending,
-                depthWrite: false,
-              })
-            )
-          );
-          rGlow.position.set(0, 0.74, -0.78);
-          rGlow.scale.set(0.65, 0.65, 1);
-          r.group.add(rNose, rGlow);
-        }
+      if (assets.lowReindeer) {
+        // CC0 Kenney reindeer (870 tris) used only in performance mode.
+        const lowDeer = assets.lowReindeer.clone();
+        lowDeer.rotation.y = 0;
+        lowDeer.position.set(0, 0, 0);
+        lowDeer.updateMatrixWorld(true);
+        const bounds = new THREE.Box3().setFromObject(lowDeer);
+        const size = bounds.getSize(new THREE.Vector3());
+        const scale = 1.65 / Math.max(0.001, size.y);
+        lowDeer.scale.setScalar(scale);
+        lowDeer.updateMatrixWorld(true);
+        const scaledBounds = new THREE.Box3().setFromObject(lowDeer);
+        lowDeer.position.y -= scaledBounds.min.y;
+        lowDeer.visible = false;
+        r.group.add(lowDeer);
+        lowReindeerModels[idx] = lowDeer;
+      }
+
+      if (idx === 3) {
+        const rNose = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.085, 8, 8)), rudolphNoseMat);
+        rNose.position.set(0, 0.74, -0.74);
+        const rGlow = new THREE.Sprite(
+          trackMat(
+            new THREE.SpriteMaterial({
+              map: glowTexture,
+              color: 0xff2244,
+              transparent: true,
+              opacity: 0.85,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+            })
+          )
+        );
+        rGlow.position.set(0, 0.74, -0.78);
+        rGlow.scale.set(0.65, 0.65, 1);
+        r.group.add(rNose, rGlow);
+        rudolphParts.push(rNose, rGlow);
+      }
+    });
+
+    setPerformanceMode(performanceMode);
+  };
+
+  const setPerformanceMode = (enabled: boolean) => {
+    performanceMode = enabled;
+    if (!assetsAttached) return;
+
+    // Keep the detailed FBX sleigh/Santa/sack in both modes: they are only a
+    // few draw calls. The performance win comes from the 4 reindeer and gifts.
+    if (externalSleigh) {
+      externalSleigh.visible = true;
+      proceduralHullGroup.visible = false;
+    }
+    if (externalSanta) {
+      externalSanta.visible = true;
+      proceduralSantaParts.forEach((part) => {
+        part.visible = false;
       });
     }
+    if (externalSack) {
+      externalSack.visible = true;
+      sackMesh.visible = false;
+    }
+
+    reindeers.forEach((r, idx) => {
+      const high = externalReindeer[idx];
+      const low = lowReindeerModels[idx];
+      if (high) high.visible = !enabled;
+      if (low) low.visible = enabled;
+      if (enabled && !low) {
+        for (const part of proceduralReindeerParts[idx] ?? []) part.visible = true;
+      }
+    });
+
+    // The procedural Rudolph nose would float on the Kenney model.
+    for (const part of rudolphParts) part.visible = !enabled;
   };
 
   const setStudioShadowMode = (enabled: boolean) => {
@@ -810,6 +884,7 @@ export function buildJoulupukkiSleigh(glowTexture: THREE.Texture): SleighAssembl
     updateAnimation,
     setRemainingGiftRatio,
     setStudioShadowMode,
+    setPerformanceMode,
     resetTrail,
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
