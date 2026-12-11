@@ -61,7 +61,7 @@ const MIN_RENDER_SCALE = 0.3;
 const QUALITY_SCALES: Record<Exclude<GraphicsQuality, 'auto'>, number> = {
   high: 1,
   medium: 0.75,
-  low: 0.4,
+  low: 0.5,
 };
 
 function loadQuality(): GraphicsQuality {
@@ -449,6 +449,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         videoExport: { ...videoExportState },
         fps: Math.round(fpsSmoothed),
         quality,
+        renderScale: Number(renderScale.toFixed(2)),
         softwareRenderer: isSoftwareGl,
       });
     };
@@ -1163,7 +1164,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       if (fpsSmoothed < TARGET_FPS) {
         const step = fpsSmoothed < TARGET_FPS - 6 ? 0.14 : 0.08;
         next = Math.max(MIN_RENDER_SCALE, renderScale - step);
-      } else if (fpsSmoothed > 42 && renderScale < 1) {
+      } else if (fpsSmoothed > 30 && renderScale < 1) {
         next = Math.min(1, renderScale + 0.05);
       }
 
@@ -1194,13 +1195,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
       const targetFps = !focused
         ? 10
-        : isSoftwareGl || quality === 'low'
+        : quality === 'auto'
           ? phase === 'welcome'
-            ? 20
-            : 24
-          : quality === 'medium'
             ? 30
-            : 60;
+            : 60
+          : quality === 'low'
+            ? phase === 'welcome'
+              ? 20
+              : 24
+            : quality === 'medium'
+              ? 30
+              : 60;
       if (frameNowMs - lastRenderAt < 1000 / targetFps - 1) return;
       lastRenderAt = frameNowMs;
 

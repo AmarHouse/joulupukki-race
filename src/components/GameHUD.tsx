@@ -1212,7 +1212,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               <div className="flex items-center justify-between gap-2 text-[11px]">
                 <span className="font-bold text-slate-200">Qualidade gráfica</span>
                 <span className="font-mono-num shrink-0 font-bold text-emerald-300">
-                  {hud.fps} FPS · meta 24
+                  {hud.fps} FPS · {Math.round(hud.renderScale * 100)}% · meta 24
                 </span>
               </div>
               <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-[#09152d] p-1">
@@ -1235,9 +1235,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 })}
               </div>
               <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
-                No modo automático a resolução interna é ajustada para manter pelo menos 24 FPS.
-                Em máquinas sem GPU, use <strong className="text-slate-200">Baixa</strong> para
-                ganhar fluidez.
+                <strong className="text-slate-200">Auto</strong> busca a maior resolução que
+                mantém 24 FPS; <strong className="text-slate-200">Baixa</strong> fixa em 50% para
+                máximo desempenho.
               </p>
               {hud.softwareRenderer && (
                 <p className="mt-1.5 rounded-md border border-amber-300/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">

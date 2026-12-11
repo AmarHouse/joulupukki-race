@@ -190,6 +190,8 @@ export interface HudSnapshot {
   /** Measured render rate, updated ~8-13x per second for the quality panel. */
   fps: number;
   quality: GraphicsQuality;
+  /** Internal render scale (1 = full CSS resolution). */
+  renderScale: number;
   /** True when Chrome is using SwiftShader/llvmpipe (no GPU acceleration). */
   softwareRenderer: boolean;
 }

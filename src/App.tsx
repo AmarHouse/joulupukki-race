@@ -56,6 +56,7 @@ const INITIAL_HUD: HudSnapshot = {
   },
   fps: 60,
   quality: 'auto',
+  renderScale: 1,
   softwareRenderer: false,
 };
 
