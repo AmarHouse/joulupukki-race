@@ -13,6 +13,62 @@ import type { ArrayBufferTarget, Muxer } from 'mp4-muxer';
 
 export type AudioTrackStatus = 'native' | 'wasm' | 'unavailable';
 
+/**
+ * Safari/WebKit sometimes hands `AudioEncoder` a full MPEG-4 ES_Descriptor
+ * instead of the bare 2-byte AudioSpecificConfig expected inside an MP4
+ * `esds` box. Chrome hands the bare ASC. This normalizes both.
+ */
+export function normalizeAudioSpecificConfig(
+  description: ArrayBuffer | ArrayBufferView
+): Uint8Array {
+  const source =
+    description instanceof Uint8Array
+      ? description
+      : new Uint8Array(
+          description instanceof ArrayBuffer ? description : description.buffer.slice(
+            description.byteOffset,
+            description.byteOffset + description.byteLength
+          )
+        );
+
+  let asc = source;
+  if (source.length > 2 && source[0] === 0x03) {
+    let offset = 0;
+    while (offset < source.length - 1) {
+      const tag = source[offset++];
+      let length = 0;
+      let byte = 0;
+      do {
+        byte = source[offset++];
+        length = (length << 7) | (byte & 0x7f);
+      } while (byte & 0x80 && offset < source.length);
+
+      if (tag === 0x03) {
+        offset += 3;
+      } else if (tag === 0x04) {
+        offset += 13;
+      } else if (tag === 0x05) {
+        asc = source.subarray(offset, offset + length);
+        break;
+      } else {
+        offset += length;
+      }
+    }
+  }
+
+  return new Uint8Array(asc.length > 2 ? asc.subarray(0, 2) : asc);
+}
+
+function isAppleSafari(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent;
+  const appleMobile =
+    /iPhone|iPad|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const safari = /^((?!chrome|android|crios|fxios|edgios).)*safari/i.test(ua);
+  return appleMobile || safari;
+}
+
 export interface Mp4Inspection {
   audioTracks: number;
   videoTracks: number;
@@ -217,14 +273,32 @@ async function probeNativeAudio(
   }
 }
 
+function normalizeAudioChunkMeta(
+  meta?: EncodedAudioChunkMetadata
+): EncodedAudioChunkMetadata | undefined {
+  if (!meta?.decoderConfig?.description) return meta;
+  const config = meta.decoderConfig;
+  return {
+    ...meta,
+    decoderConfig: {
+      ...config,
+      codec: AAC_CODEC,
+      description: normalizeAudioSpecificConfig(
+        config.description as ArrayBuffer | ArrayBufferView
+      ),
+    },
+  };
+}
+
 export async function planAudioTrack(
   audioBuffer: AudioBuffer,
   preference: 'auto' | 'wasm' = 'auto'
 ): Promise<AudioTrackPlan | null> {
   const channels = Math.min(2, audioBuffer.numberOfChannels);
   const sampleRate = audioBuffer.sampleRate;
+  const forceWasm = preference === 'wasm' || isAppleSafari();
 
-  if (preference !== 'wasm') {
+  if (!forceWasm) {
     const nativeConfig = await probeNativeAudio(sampleRate, channels);
     if (nativeConfig) {
       return { status: 'native', sampleRate, channels, nativeConfig };
@@ -233,12 +307,37 @@ export async function planAudioTrack(
 
   try {
     const mod = await import('@audio/encode-aac');
-    const adts = await mod.default({
-      sampleRate,
-      channels,
-      bitrate: 128,
-      profile: 'lc',
-    });
+    const globals = globalThis as { AudioEncoder?: unknown };
+    const previousAudioEncoder = globals.AudioEncoder;
+    if (forceWasm) {
+      try {
+        // @audio/encode-aac picks WebCodecs when AudioEncoder exists. Safari's
+        // WebCodecs audio path is the one that produced silent files, so hide
+        // the global for the duration of the call to force the FFmpeg WASM.
+        globals.AudioEncoder = undefined;
+      } catch {
+        // fall through: the native metadata normalization still applies
+      }
+    }
+
+    let adts: AdtsEncoder;
+    try {
+      adts = await mod.default({
+        sampleRate,
+        channels,
+        bitrate: 128,
+        profile: 'lc',
+      });
+    } finally {
+      if (forceWasm) {
+        try {
+          globals.AudioEncoder = previousAudioEncoder;
+        } catch {
+          // ignore restore failure
+        }
+      }
+    }
+
     return { status: 'wasm', sampleRate, channels, adts };
   } catch (err) {
     console.warn('[AacTrackEncoder] WASM AAC encoder unavailable:', err);
@@ -256,7 +355,7 @@ async function encodeNativeTrack(
 
   let encodeError: Error | null = null;
   const encoder = new AudioEncoder({
-    output: (chunk, meta) => muxer.addAudioChunk(chunk, meta),
+    output: (chunk, meta) => muxer.addAudioChunk(chunk, normalizeAudioChunkMeta(meta)),
     error: (err) => {
       encodeError = err instanceof Error ? err : new Error(String(err));
     },
