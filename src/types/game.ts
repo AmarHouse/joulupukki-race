@@ -3,6 +3,8 @@ import type { AudioTrackStatus } from '../video/AacTrackEncoder';
 
 export type GamePhase = 'welcome' | 'playing' | 'paused' | 'studio' | 'finished';
 
+export type GraphicsQuality = 'auto' | 'high' | 'medium' | 'low';
+
 export type CameraMode = 'chase' | 'pov' | 'panoramic';
 
 export type WishType = 'guitar' | 'ball' | 'bike' | 'teddy' | 'rocket' | 'paint' | 'book';
@@ -185,4 +187,9 @@ export interface HudSnapshot {
   } | null;
   memories: DeliveredMemory[];
   videoExport: VideoExportState;
+  /** Measured render rate, updated ~8-13x per second for the quality panel. */
+  fps: number;
+  quality: GraphicsQuality;
+  /** True when Chrome is using SwiftShader/llvmpipe (no GPU acceleration). */
+  softwareRenderer: boolean;
 }

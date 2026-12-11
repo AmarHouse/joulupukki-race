@@ -54,6 +54,9 @@ const INITIAL_HUD: HudSnapshot = {
     audioTracks: 0,
     videoTracks: 0,
   },
+  fps: 60,
+  quality: 'auto',
+  softwareRenderer: false,
 };
 
 export default function App() {

@@ -21,6 +21,7 @@ import {
   CameraMode,
   FlightInput,
   GamePhase,
+  GraphicsQuality,
   HudSnapshot,
   VideoDurationPreset,
   VideoExportState,
@@ -41,6 +42,8 @@ export interface GameEngineHandle {
   toggleMute: () => boolean;
   setTouchInput: (partial: Partial<FlightInput>) => void;
   setPaused: (paused: boolean) => void;
+  setQuality: (quality: GraphicsQuality) => void;
+  goToMenu: () => void;
   startVideoRecording: (format: VideoFormat, durationPreset: VideoDurationPreset) => void;
   cancelVideoRecording: () => void;
 }
@@ -52,6 +55,24 @@ interface GameCanvasProps {
 
 const BEST_TIME_KEY = 'joulupukki_best_time_v5';
 const BEST_SCORE_KEY = 'joulupukki_best_score_v4';
+const QUALITY_KEY = 'joulupukki_quality_v2';
+const TARGET_FPS = 24;
+const MIN_RENDER_SCALE = 0.3;
+const QUALITY_SCALES: Record<Exclude<GraphicsQuality, 'auto'>, number> = {
+  high: 1,
+  medium: 0.75,
+  low: 0.4,
+};
+
+function loadQuality(): GraphicsQuality {
+  try {
+    const raw = localStorage.getItem(QUALITY_KEY);
+    if (raw === 'auto' || raw === 'high' || raw === 'medium' || raw === 'low') return raw;
+  } catch {
+    // ignore storage restrictions
+  }
+  return 'auto';
+}
 
 function loadBestTime(): number | null {
   try {
@@ -116,9 +137,27 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.12;
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25));
-    renderer.setSize(initWidth, initHeight);
     renderer.shadowMap.enabled = false;
+
+    let quality: GraphicsQuality = loadQuality();
+    const basePixelRatio = Math.min(window.devicePixelRatio || 1, isSoftwareGl ? 1 : 1.25);
+    let renderScale =
+      quality === 'auto' ? (isSoftwareGl ? 0.5 : 1) : QUALITY_SCALES[quality];
+    let fpsSmoothed = 60;
+    let qualityAccum = 0;
+    let qualityCooldown = 0;
+    let warmup = 1.2;
+
+    const applyRenderScale = () => {
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      renderer.setPixelRatio(Math.max(0.3, basePixelRatio * renderScale));
+      renderer.setSize(w, h);
+    };
+    applyRenderScale();
+    const wantsPerformanceMode = () =>
+      quality === 'low' ||
+      (quality === 'auto' && (isSoftwareGl || renderScale <= 0.5));
     container.appendChild(renderer.domElement);
 
     const handleContextLost = (e: Event) => {
@@ -154,6 +193,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
     const textures = createProceduralTextures(maxAniso);
     const world = buildBrazilChristmasWorld(textures);
     scene.add(world.root);
+    world.setPerformanceMode(wantsPerformanceMode());
 
     const sleigh = buildJoulupukkiSleigh(textures.softGlow);
     scene.add(sleigh.root);
@@ -407,6 +447,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         lastDeliveryBanner,
         memories: [...flight.memories],
         videoExport: { ...videoExportState },
+        fps: Math.round(fpsSmoothed),
+        quality,
+        softwareRenderer: isSoftwareGl,
       });
     };
 
@@ -487,10 +530,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           renderer.shadowMap.enabled = false;
           moonKeyLight.castShadow = false;
           world.setStudioShadowMode(false);
+          world.setPerformanceMode(wantsPerformanceMode());
           sleigh.setStudioShadowMode(false);
 
-          renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 1.25));
-          renderer.setSize(prevWidth, prevHeight, false);
+          applyRenderScale();
           camera.aspect = prevWidth / prevHeight;
           camera.fov = prevFov;
           camera.updateProjectionMatrix();
@@ -519,6 +562,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           // Reset world cleanly for the cinematic replay
           sleigh.santaGroup.visible = true;
           sleigh.root.visible = true;
+          world.setPerformanceMode(false);
           world.setFreeFlightVisuals(freeFlightMode || plan.deliveries.length === 0);
           world.resetTargets();
           sleigh.resetTrail();
@@ -967,6 +1011,46 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         if (paused && phase === 'playing') phase = 'paused';
         else if (!paused && phase === 'paused') phase = 'playing';
       },
+      setQuality: (next) => {
+        quality = next;
+        try {
+          localStorage.setItem(QUALITY_KEY, next);
+        } catch {
+          // ignore storage restrictions
+        }
+        renderScale =
+          next === 'auto' ? (isSoftwareGl ? 0.5 : 1) : QUALITY_SCALES[next];
+        warmup = 0.8;
+        qualityAccum = 0;
+        qualityCooldown = 0.7;
+        applyRenderScale();
+        world.setPerformanceMode(wantsPerformanceMode());
+        pushHudNow();
+      },
+      goToMenu: () => {
+        cancelRecordingRequested = true;
+        if (activeRecorder && activeRecorder.state !== 'inactive') {
+          activeRecorder.stop();
+        }
+        isRecordingVideo = false;
+        resetVideoExport();
+        for (const key of Object.keys(keyInput)) keyInput[key] = false;
+        Object.assign(touchInput, { steer: 0, pitch: 0, boost: false, brake: false });
+        freeFlightMode = false;
+        world.setFreeFlightVisuals(false);
+        world.resetTargets();
+        flight.resetToStart();
+        sleigh.setRemainingGiftRatio(1);
+        elapsedSeconds = 0;
+        physicsAccumulator = 0;
+        sceneTime = 0;
+        lastFrameTimeMs = null;
+        lastDeliveryBanner = null;
+        cameraMode = 'chase';
+        _camInitialized.value = false;
+        phase = 'welcome';
+        pushHudNow();
+      },
       startVideoRecording,
       cancelVideoRecording: () => {
         cancelRecordingRequested = true;
@@ -976,6 +1060,31 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       },
     };
     engineReadyRef.current(engineHandle);
+
+    if (new URLSearchParams(window.location.search).has('diag')) {
+      (window as unknown as { __joulupukki?: unknown }).__joulupukki = {
+        getState: () => ({
+          fps: Math.round(fpsSmoothed),
+          scale: Number(renderScale.toFixed(2)),
+          quality,
+          phase,
+          pixelRatio: Number(renderer.getPixelRatio().toFixed(2)),
+          calls: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          renderMs: Math.round(renderMs),
+          updateMs: Math.round(updateMs),
+          hudMs: Math.round(hudMs),
+        }),
+        setQuality: engineHandle.setQuality,
+        setScale: (s: number) => {
+          renderScale = Math.max(0.2, Math.min(1, s));
+          applyRenderScale();
+        },
+        scene,
+        worldRoot: world.root,
+        renderer,
+      };
+    }
 
     void loadChristmasAssets().then((bundle) => {
       if (disposed) {
@@ -1026,58 +1135,85 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       const h = container.clientHeight || window.innerHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      applyRenderScale();
     };
     window.addEventListener('resize', onResize);
 
     let frameId = 0;
     let disposed = false;
     let lastHudPush = 0;
+    let lastRenderAt = 0;
+    let renderMs = 0;
+    let updateMs = 0;
+    let hudMs = 0;
 
-    function afterDraw(cb: () => void) {
-      const gl = renderer.getContext() as WebGL2RenderingContext;
-      if (!gl || typeof gl.fenceSync !== 'function') {
-        frameId = window.setTimeout(cb, 80);
+    const updateAdaptiveQuality = (rawDt: number) => {
+      if (quality !== 'auto') return;
+      if (warmup > 0) {
+        warmup -= rawDt;
         return;
       }
-      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
-      gl.flush();
-      const poll = () => {
-        if (disposed) return;
-        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
-        if (state === gl.UNSIGNALED) {
-          frameId = window.setTimeout(poll, 5);
-        } else {
-          if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
-        }
-      };
-      frameId = window.setTimeout(poll, 5);
-    }
+      if (rawDt <= 0.0001 || rawDt > 0.2) return;
+      qualityCooldown = Math.max(0, qualityCooldown - rawDt);
+      qualityAccum += rawDt;
+      if (qualityAccum < 0.9 || qualityCooldown > 0) return;
+      qualityAccum = 0;
+
+      let next = renderScale;
+      if (fpsSmoothed < TARGET_FPS) {
+        const step = fpsSmoothed < TARGET_FPS - 6 ? 0.14 : 0.08;
+        next = Math.max(MIN_RENDER_SCALE, renderScale - step);
+      } else if (fpsSmoothed > 42 && renderScale < 1) {
+        next = Math.min(1, renderScale + 0.05);
+      }
+
+      if (Math.abs(next - renderScale) > 0.001) {
+        renderScale = next;
+        applyRenderScale();
+        world.setPerformanceMode(wantsPerformanceMode());
+        qualityCooldown = 1.4;
+        pushHudNow();
+      }
+    };
 
     const tick = () => {
       if (disposed) return;
+      frameId = requestAnimationFrame(tick);
       const frameNowMs = performance.now();
 
       if (isRecordingVideo) {
         // The studio has its own deterministic 30 fps clock; never catch it up here.
         lastFrameTimeMs = frameNowMs;
         physicsAccumulator = 0;
-        if (isSoftwareGl) {
-          frameId = window.setTimeout(tick, 120);
-        } else {
-          frameId = requestAnimationFrame(tick);
-        }
         return;
       }
 
+      // Frame cap: on software rendering / low quality, aim for a steady
+      // 24 FPS instead of burning 100% CPU chasing 60 FPS. When the window is
+      // unfocused, drop to 10 FPS so the game does not eat the desktop alive.
+      const focused = typeof document.hasFocus === 'function' ? document.hasFocus() : true;
+      const targetFps = !focused
+        ? 10
+        : isSoftwareGl || quality === 'low'
+          ? phase === 'welcome'
+            ? 20
+            : 24
+          : quality === 'medium'
+            ? 30
+            : 60;
+      if (frameNowMs - lastRenderAt < 1000 / targetFps - 1) return;
+      lastRenderAt = frameNowMs;
+
       if (lastFrameTimeMs === null) lastFrameTimeMs = frameNowMs;
-      const dt = THREE.MathUtils.clamp(
-        (frameNowMs - lastFrameTimeMs) / 1000,
-        0,
-        MAX_SIMULATION_FRAME_DT
-      );
+      const rawDt = (frameNowMs - lastFrameTimeMs) / 1000;
       lastFrameTimeMs = frameNowMs;
+      const dt = THREE.MathUtils.clamp(rawDt, 0, MAX_SIMULATION_FRAME_DT);
+      if (rawDt > 0.0001 && rawDt < 0.2) {
+        fpsSmoothed = fpsSmoothed * 0.92 + (1 / rawDt) * 0.08;
+      }
+      updateAdaptiveQuality(rawDt);
+
+      const updateStart = performance.now();
 
       if (phase === 'paused' || phase === 'studio') {
         physicsAccumulator = 0;
@@ -1183,26 +1319,25 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         camera.lookAt(_camCurLook);
       }
 
-      renderer.render(scene, camera);
+      updateMs = performance.now() - updateStart;
+
+      const renderStart = performance.now();
+      if (phase !== 'paused' && phase !== 'studio') {
+        renderer.render(scene, camera);
+      }
+      renderMs = performance.now() - renderStart;
 
       const now = performance.now();
-      if (now - lastHudPush > 78) {
+      const hudInterval = isSoftwareGl || quality === 'low' ? 120 : 78;
+      if (now - lastHudPush > hudInterval) {
         lastHudPush = now;
+        const hudStart = performance.now();
         pushHudNow();
-      }
-
-      if (isSoftwareGl) {
-        afterDraw(tick);
-      } else {
-        frameId = requestAnimationFrame(tick);
+        hudMs = performance.now() - hudStart;
       }
     };
 
-    if (isSoftwareGl) {
-      tick();
-    } else {
-      frameId = requestAnimationFrame(tick);
-    }
+    frameId = requestAnimationFrame(tick);
 
     return () => {
       disposed = true;

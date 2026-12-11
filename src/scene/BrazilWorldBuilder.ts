@@ -74,6 +74,7 @@ export interface BrazilWorld {
     isJumpCut: boolean
   ) => void;
   setStudioShadowMode: (enabled: boolean) => void;
+  setPerformanceMode: (enabled: boolean) => void;
   setFreeFlightVisuals: (enabled: boolean) => void;
   setHighlightedRingId: (ringId: number | null) => void;
   getTerrainHeight: (x: number, z: number) => number;
@@ -1125,6 +1126,8 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
   // ---------------------------------------------------------------------------
   const houses: HouseTarget[] = [];
   const houseRigs: AnimatedHouseRig[] = [];
+  let performanceMode = false;
+  let studioDetail = false;
 
   const wallPalette = [0xf5e6cc, 0xf2b880, 0x93c5fd, 0xa7f3d0, 0xfda4af, 0xfde68a, 0xd8b4fe];
   const shirtPalette = [0xef4444, 0x10b981, 0x3b82f6, 0xf59e0b, 0xec4899];
@@ -1327,6 +1330,7 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
 
     // Warm Golden Light Pool on the clearing grass
     const glowHalo = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(38, 38)), yardGlowMat);
+    glowHalo.userData.performanceHidden = true;
     glowHalo.rotation.x = -Math.PI / 2;
     glowHalo.position.set(0, 0.35, 1.5);
     houseGroup.add(glowHalo);
@@ -1451,8 +1455,10 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
     for (const fx of [-5.35, 5.35]) {
       const bush = new THREE.Mesh(trackGeo(new THREE.DodecahedronGeometry(0.78, 0)), flowerBushMat);
       bush.position.set(fx, 1.25, 5.4);
+      bush.userData.performanceHidden = true;
       const bloom = new THREE.Mesh(trackGeo(new THREE.SphereGeometry(0.22, 6, 6)), hibiscusRedMat);
       bloom.position.set(fx, 1.72, 5.65);
+      bloom.userData.performanceHidden = true;
       houseGroup.add(bush, bloom);
     }
 
@@ -1465,6 +1471,7 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
     }
 
     const yardTree = new THREE.Group();
+    yardTree.userData.performanceHidden = true;
     yardTree.position.set(6.2, 0.9, 4.2);
     const ytCone1 = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(1.4, 2.6, 8)), pineGreenMat);
     ytCone1.position.y = 1.6;
@@ -2397,6 +2404,21 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
       sharedBulbMats[bm].emissiveIntensity = 1.3 + 1.15 * Math.sin(time * 4.8 + bm * 1.4);
     }
 
+    let nearestTargetId: number | null = null;
+    if (sleighPos && !replayHighDetail && !studioDetail) {
+      let best = Infinity;
+      for (const h of houses) {
+        if (h.delivered) continue;
+        const dx = h.position.x - sleighPos.x;
+        const dz = h.position.z - sleighPos.z;
+        const d = dx * dx + dz * dz;
+        if (d < best) {
+          best = d;
+          nearestTargetId = h.id;
+        }
+      }
+    }
+
     for (const rig of houseRigs) {
       const delivered = rig.house.delivered;
       const distSq = sleighPos
@@ -2405,6 +2427,16 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
         : 0;
       const isNear = replayHighDetail || !sleighPos || distSq < 180 * 180 || rig.house.joyTimer > 0;
       const isVisibleDetail = replayHighDetail || !sleighPos || distSq < 250 * 250 || rig.house.joyTimer > 0;
+
+      // Distance culling: only nearby houses plus the current target are drawn.
+      // This is the biggest win on software rendering (hundreds of draw calls).
+      if (sleighPos && !replayHighDetail && !studioDetail) {
+        const cullDist = performanceMode ? 420 : 900;
+        rig.houseGroup.visible =
+          distSq < cullDist * cullDist || rig.house.id === nearestTargetId;
+      } else {
+        rig.houseGroup.visible = true;
+      }
 
       if (!delivered) {
         if (freeFlightVisuals) {
@@ -2521,7 +2553,7 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
       }
 
       if (rig.glbChar) {
-        rig.glbChar.root.visible = isVisibleDetail;
+        rig.glbChar.root.visible = isVisibleDetail && !performanceMode;
         if (delivered && !rig.glbChar.celebrating) {
           rig.glbChar.celebrating = true;
           if (rig.glbChar.celebrateAction && rig.glbChar.idleAction) {
@@ -2624,6 +2656,36 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
       rig.house.beaconGroup.visible = showBeacon;
       rig.house.dropRingMesh.visible = showBeacon;
     }
+  };
+
+  /**
+   * Low-end / software-rendering mode: hides the many decorative house meshes
+   * (roof bulbs, kids, smoke, yard trees) and halves the instanced vegetation.
+   * Distance culling in `update` keeps only nearby houses + the current target.
+   */
+  const setPerformanceMode = (enabled: boolean) => {
+    if (performanceMode === enabled) return;
+    performanceMode = enabled;
+
+    for (const rig of houseRigs) {
+      for (const bulb of rig.piscaBulbs) bulb.visible = !enabled;
+      for (const puff of rig.smokePuffs) puff.sprite.visible = !enabled;
+      for (const kid of rig.kids) kid.group.visible = !enabled;
+      if (rig.glbChar) rig.glbChar.root.visible = !enabled;
+      rig.houseGroup.traverse((child) => {
+        if (child.userData.performanceHidden) child.visible = !enabled;
+      });
+    }
+
+    root.traverse((obj) => {
+      const mesh = obj as THREE.InstancedMesh;
+      if (!mesh.isInstancedMesh) return;
+      const data = mesh.userData as { baseCount?: number };
+      if (data.baseCount === undefined) data.baseCount = mesh.count;
+      mesh.count = enabled
+        ? Math.max(1, Math.floor(data.baseCount * 0.3))
+        : data.baseCount;
+    });
   };
 
   const resetTargets = () => {
@@ -2831,6 +2893,7 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
   };
 
   const setStudioShadowMode = (enabled: boolean) => {
+    studioDetail = enabled;
     terrainMesh.receiveShadow = enabled;
     agulhasMesh.castShadow = enabled;
     agulhasMesh.receiveShadow = enabled;
@@ -2908,6 +2971,7 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
     applyReplayDelivery,
     syncReplayState,
     setStudioShadowMode,
+    setPerformanceMode,
     setFreeFlightVisuals,
     setHighlightedRingId,
     getTerrainHeight,

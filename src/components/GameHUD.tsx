@@ -11,6 +11,7 @@ import {
   Film,
   Gift,
   Heart,
+  Home,
   Monitor,
   Pause,
   Play,
@@ -30,6 +31,7 @@ import {
 import { GameEngineHandle } from './GameCanvas';
 import {
   CameraMode,
+  GraphicsQuality,
   HudSnapshot,
   VideoDurationPreset,
   VideoFormat,
@@ -60,6 +62,13 @@ const DURATION_OPTIONS: Array<{ value: VideoDurationPreset; label: string }> = [
   { value: '45s', label: '45s' },
   { value: '60s', label: '1m' },
   { value: 'full', label: 'Tudo' },
+];
+
+const QUALITY_OPTIONS: Array<{ value: GraphicsQuality; label: string }> = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'high', label: 'Alta' },
+  { value: 'medium', label: 'Média' },
+  { value: 'low', label: 'Baixa' },
 ];
 
 export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
@@ -1141,7 +1150,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
       {/* 5. PAUSE OVERLAY */}
       {hud.phase === 'paused' && (
         <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[#040918]/74 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#081329]/95 p-6 text-center shadow-2xl">
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/15 bg-[#081329]/95 p-6 text-center shadow-2xl">
             <div className="text-[11px] font-semibold tracking-wider text-amber-300">
               {hud.freeFlightMode ? 'VOO LIVRE · MANTIQUEIRA' : 'SERRA DA MANTIQUEIRA · PENEDO'}
             </div>
@@ -1189,6 +1198,54 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 <RotateCcw className="h-4 w-4" />
                 <span>Reiniciar Voo</span>
               </button>
+              <button
+                type="button"
+                onClick={() => engine?.goToMenu()}
+                className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/35 bg-amber-400/10 px-5 py-2.5 text-sm font-bold text-amber-200 transition-transform hover:bg-amber-400/20 active:scale-95"
+              >
+                <Home className="h-4 w-4" />
+                <span>Menu Principal</span>
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-white/10 bg-[#050d1d] p-3 text-left">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="font-bold text-slate-200">Qualidade gráfica</span>
+                <span className="font-mono-num shrink-0 font-bold text-emerald-300">
+                  {hud.fps} FPS · meta 24
+                </span>
+              </div>
+              <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-[#09152d] p-1">
+                {QUALITY_OPTIONS.map((opt) => {
+                  const active = hud.quality === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => engine?.setQuality(opt.value)}
+                      className={`min-h-[38px] rounded-md px-1 py-1.5 text-[11px] font-bold transition-colors ${
+                        active
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'text-slate-300 hover:bg-white/5 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
+                No modo automático a resolução interna é ajustada para manter pelo menos 24 FPS.
+                Em máquinas sem GPU, use <strong className="text-slate-200">Baixa</strong> para
+                ganhar fluidez.
+              </p>
+              {hud.softwareRenderer && (
+                <p className="mt-1.5 rounded-md border border-amber-300/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
+                  O Chrome está usando <strong>renderização por software</strong> (sem GPU).
+                  É normal o processo usar muita CPU; o modo Baixa reduz o custo e limita a
+                  renderização a 24 FPS.
+                </p>
+              )}
             </div>
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-white/10 pt-3 text-xs text-slate-400">
@@ -1227,7 +1284,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
 
             {renderVideoStudioBlock()}
 
-            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-3">
               <button
                 type="button"
                 disabled={hud.videoExport.status === 'recording'}
@@ -1245,6 +1302,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               >
                 <RotateCcw className="h-4 w-4" />
                 <span>Novo Voo</span>
+              </button>
+              <button
+                type="button"
+                disabled={hud.videoExport.status === 'recording'}
+                onClick={() => engine?.goToMenu()}
+                className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/30 bg-amber-400/10 px-5 py-2.5 text-sm font-bold text-amber-200 transition-transform hover:bg-amber-400/20 active:scale-95 disabled:opacity-50"
+              >
+                <Home className="h-4 w-4" />
+                <span>Menu Principal</span>
               </button>
             </div>
           </div>
@@ -1371,6 +1437,15 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               >
                 <Compass className="h-4 w-4" />
                 <span>Passeio Livre pela Serra</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => engine?.goToMenu()}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/30 bg-amber-400/10 px-5 py-2.5 text-sm font-bold text-amber-200 transition-transform hover:bg-amber-400/20 active:scale-95"
+              >
+                <Home className="h-4 w-4" />
+                <span>MENU PRINCIPAL</span>
               </button>
             </div>
 
