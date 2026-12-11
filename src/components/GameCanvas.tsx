@@ -127,7 +127,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         powerPreference: 'high-performance',
       });
     } catch {
-      setWebglError('Seu navegador não conseguiu iniciar o gráfico 3D WebGL.');
+      setWebglError('Este navegador não conseguiu abrir o céu da Mantiqueira. Tente atualizar ou usar outro navegador.');
       return;
     }
 
@@ -229,7 +229,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       totalFrames: 0,
       shotLabel: '',
       videoUrl: null,
-      fileName: 'joulupukki-natal-16x9.mp4',
+      fileName: 'meu-voo-com-papai-noel-16x9.mp4',
       mimeType: 'video/mp4',
       errorMessage: null,
       audioStatus: 'unavailable',
@@ -503,7 +503,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       videoExportState.progress = 0;
       videoExportState.currentFrame = 0;
       videoExportState.totalFrames = totalFrames;
-      videoExportState.shotLabel = 'Ativando Renderização Máxima HD...';
+      videoExportState.shotLabel = 'Papai Noel está preparando tudo...';
       videoExportState.errorMessage = null;
       pushHudNow();
 
@@ -757,10 +757,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
               const pEnd = Math.min(1, (videoTime - (plan.videoDuration - 2.1)) / 0.55);
               const subTitle =
                 plan.deliveries.length >= 14
-                  ? '14 Cartinhas Realizadas · Penedotrip.com.br'
+                  ? '14 Presentes Entregues · Penedotrip.com.br'
                   : plan.deliveries.length > 0
                     ? `${plan.deliveries.length} Presentes Entregues · Penedotrip.com.br`
-                    : 'Voo Livre na Mantiqueira · Penedotrip.com.br';
+                    : 'Uma noite na Mantiqueira · Penedotrip.com.br';
               ctx2d.save();
               ctx2d.globalAlpha = pEnd;
               ctx2d.textAlign = 'center';
@@ -790,8 +790,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           const webCodecsCfg = await pickSupportedVideoConfig(w, h, fps);
           if (webCodecsCfg && !disposed && !cancelRecordingRequested) {
             videoExportState.mimeType = 'video/mp4';
-            videoExportState.fileName = `joulupukki-natal-${durTag}-${suffix}.mp4`;
-            videoExportState.shotLabel = 'Preparando áudio e quadros 30fps...';
+            videoExportState.fileName = `meu-voo-com-papai-noel-${durTag}-${suffix}.mp4`;
+            videoExportState.shotLabel = 'Preparando o seu presente...';
             pushHudNow();
 
             const audioBuffer = await audio.renderOfflineSoundtrack(
@@ -815,12 +815,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
               audioPreference,
               onPhase: (phase) => {
                 if (phase === 'audio') {
-                  videoExportState.shotLabel =
-                    audioPreference === 'wasm'
-                      ? 'Codificando áudio AAC (WASM)...'
-                      : 'Codificando áudio AAC...';
+                  videoExportState.shotLabel = 'Colocando a trilha sonora...';
                 } else if (phase === 'finalizing') {
-                  videoExportState.shotLabel = 'Finalizando MP4...';
+                  videoExportState.shotLabel = 'Embalando o presente...';
                 }
                 pushHudNow();
               },
@@ -835,12 +832,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
               videoExportState.audioTracks = mp4.audioTracks;
               videoExportState.videoTracks = mp4.videoTracks;
               videoExportState.shotLabel =
-                mp4.audioTracks > 0
-                  ? 'Vídeo MP4 HD 30fps com áudio pronto!'
-                  : 'Vídeo MP4 HD 30fps pronto (sem áudio)!';
+                mp4.audioTracks > 0 ? 'Seu filme está pronto!' : 'Seu filme está pronto (sem som).';
               if (mp4.audioTracks === 0) {
                 videoExportState.errorMessage =
-                  'Este navegador não conseguiu codificar o áudio AAC. O vídeo foi gerado sem som.';
+                  'Desta vez o filme saiu sem som. Tente novamente ou use outro navegador.';
               }
             } else {
               videoExportState.status = 'idle';
@@ -858,12 +853,12 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
             typeof MediaRecorder === 'undefined' ||
             typeof HTMLCanvasElement.prototype.captureStream !== 'function'
           ) {
-            throw new Error('Seu navegador não suporta exportação de vídeo HD.');
+            throw new Error('Não foi possível gravar o filme neste navegador. Tente outro navegador.');
           }
 
           const { mimeType, ext } = pickSupportedMime();
           videoExportState.mimeType = mimeType;
-          videoExportState.fileName = `joulupukki-natal-${durTag}-${suffix}.${ext}`;
+          videoExportState.fileName = `meu-voo-com-papai-noel-${durTag}-${suffix}.${ext}`;
           pushHudNow();
 
           const stream = exportCanvas.captureStream(fps);
@@ -902,10 +897,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
                 videoExportState.currentFrame = totalFrames;
                 videoExportState.videoTracks = 1;
                 videoExportState.shotLabel =
-                  mergedAudioTracks > 0 ? 'Vídeo HD pronto!' : 'Vídeo HD pronto (sem áudio)!';
+                  mergedAudioTracks > 0 ? 'Seu filme está pronto!' : 'Seu filme está pronto (sem som).';
                 if (mergedAudioTracks === 0) {
                   videoExportState.errorMessage =
-                    'Este navegador não disponibilizou áudio para a gravação. O vídeo foi gerado sem som.';
+                    'Desta vez o filme saiu sem som. Tente novamente ou use outro navegador.';
                 }
               } else {
                 videoExportState.status = 'idle';
@@ -946,7 +941,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           restoreLiveWorld();
           videoExportState.status = 'error';
           videoExportState.errorMessage =
-            err instanceof Error ? err.message : 'Erro ao renderizar vídeo HD.';
+            err instanceof Error ? err.message : 'O Papai Noel não conseguiu montar o filme. Tente novamente.';
           pushHudNow();
         }
       })();

@@ -52,23 +52,23 @@ function formatTimer(seconds: number): string {
 
 const CAMERA_LABELS: Record<CameraMode, string> = {
   chase: 'Trenó',
-  pov: '1ª Pessoa',
-  panoramic: 'Drone',
+  pov: 'Meus olhos',
+  panoramic: 'Vista aérea',
 };
 
 const DURATION_OPTIONS: Array<{ value: VideoDurationPreset; label: string }> = [
   { value: '15s', label: '15s' },
   { value: '30s', label: '30s' },
   { value: '45s', label: '45s' },
-  { value: '60s', label: '1m' },
-  { value: 'full', label: 'Tudo' },
+  { value: '60s', label: '1 min' },
+  { value: 'full', label: 'Completo' },
 ];
 
 const QUALITY_OPTIONS: Array<{ value: GraphicsQuality; label: string }> = [
   { value: 'auto', label: 'Auto' },
-  { value: 'high', label: 'Alta' },
-  { value: 'medium', label: 'Média' },
-  { value: 'low', label: 'Baixa' },
+  { value: 'high', label: 'Nítida' },
+  { value: 'medium', label: 'Equilibrada' },
+  { value: 'low', label: 'Fluida' },
 ];
 
 export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
@@ -249,8 +249,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
         try {
           await navigator.share({
             files: [file],
-            title: 'Joulupukki Race',
-            text: 'Meu voo na Serra da Mantiqueira',
+            title: 'Meu voo com o Papai Noel',
+            text: 'Entreguei os presentes com o Papai Noel na Serra da Mantiqueira 🎄',
           });
           return;
         } catch (err) {
@@ -275,21 +275,24 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
         : 1;
 
   const rollReady = hud.rollReadyRatio >= 0.99;
+  const showDiagnostics =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).has('diag');
 
   const audioBadge = (() => {
     if (hud.videoExport.status === 'ready') {
       if (hud.videoExport.audioStatus === 'unavailable') {
         return {
-          label: 'Sem áudio',
+          label: 'Sem som',
           cls: 'border-rose-400/40 bg-rose-950/60 text-rose-200',
         };
       }
       return {
-        label: hud.videoExport.audioStatus === 'wasm' ? 'Áudio AAC · WASM' : 'Áudio AAC',
+        label: 'Com trilha sonora',
         cls: 'border-emerald-400/40 bg-emerald-950/50 text-emerald-200',
       };
     }
-    return { label: 'Áudio AAC', cls: 'border-white/15 bg-white/5 text-slate-300' };
+    return { label: 'Com trilha sonora', cls: 'border-white/15 bg-white/5 text-slate-300' };
   })();
 
   const renderVideoStudioBlock = () => (
@@ -297,7 +300,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-xs font-bold text-amber-300 sm:text-sm">
           <Film className="h-4 w-4 shrink-0" />
-          <span>Estúdio de Vídeo HD · 30fps</span>
+          <span>Seu presente</span>
         </div>
         <div className="flex items-center gap-1.5">
           <span
@@ -306,7 +309,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             {audioBadge.label}
           </span>
           <span className="text-[11px] font-medium text-slate-400">
-            Direção multi-ângulo
+            Direção de cinema
           </span>
         </div>
       </div>
@@ -323,7 +326,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
           }`}
         >
           <Monitor className="h-3.5 w-3.5 shrink-0" />
-          <span>YouTube · 16:9</span>
+          <span>Para YouTube</span>
         </button>
         <button
           type="button"
@@ -336,7 +339,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
           }`}
         >
           <Smartphone className="h-3.5 w-3.5 shrink-0" />
-          <span>Instagram · 9:16</span>
+          <span>Para Instagram/TikTok</span>
         </button>
       </div>
 
@@ -374,9 +377,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-extrabold text-slate-950 transition-transform hover:bg-emerald-400 active:scale-95"
           >
             <Film className="h-4 w-4 shrink-0" />
-            <span>
-              GERAR VÍDEO HD ({videoFormat === '16:9' ? '1280×720' : '720×1280'})
-            </span>
+            <span>QUERO MEU FILME</span>
           </button>
         </div>
       )}
@@ -386,7 +387,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs">
               <span className="font-bold text-emerald-300">
-                Renderização Máxima HD · 30fps
+                Papai Noel está montando seu filme...
               </span>
               <span className="font-mono-num shrink-0 font-bold text-amber-300">
                 {Math.round(hud.videoExport.progress * 100)}%
@@ -400,10 +401,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             </div>
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
               <span className="truncate font-medium text-amber-100">
-                {hud.videoExport.shotLabel || 'Renderizando quadros 3D...'}
-              </span>
-              <span className="font-mono-num shrink-0 text-slate-400">
-                {hud.videoExport.currentFrame}/{hud.videoExport.totalFrames} frames
+                {hud.videoExport.shotLabel || 'Escolhendo os melhores momentos...'}
               </span>
             </div>
             <button
@@ -412,7 +410,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               className="flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-slate-800 px-4 py-2 text-xs font-bold text-slate-200 transition-transform active:scale-95"
             >
               <X className="h-4 w-4 shrink-0" />
-              <span>Cancelar Gravação</span>
+              <span>Deixar para depois</span>
             </button>
           </div>
 
@@ -421,12 +419,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-xs font-bold text-amber-300">
                 <QrCode className="h-4 w-4 shrink-0" />
-                <span>Apoio opcional via Pix</span>
+                <span>Quer retribuir a magia?</span>
               </div>
-              <span className="text-[10px] font-semibold text-emerald-300">Opcional</span>
+              <span className="text-[10px] font-semibold text-emerald-300">Se quiser</span>
             </div>
             <p className="mt-1 text-[11px] leading-relaxed text-slate-300">
-              O Pix é opcional. Enquanto seu vídeo é renderizado, quem quiser ajuda a pagar hospedagem, manutenção e novas melhorias do jogo. Qualquer valor serve.
+              Este presente é gratuito. Se quiser ajudar a manter o trenó voando e novas noites
+              como esta, qualquer valor é bem-vindo.
             </p>
 
             <div className="mt-2.5 flex flex-wrap gap-1.5">
@@ -442,7 +441,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                     : 'border border-white/10 bg-[#0d1d3d] text-slate-200 hover:bg-[#132955]'
                 }`}
               >
-                Valor livre
+                O que quiser
               </button>
               {PIX_PRESET_VALUES.map((val) => {
                 const active = pixAmount === val;
@@ -485,7 +484,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 />
               </label>
               <label className="block text-[11px] text-slate-300">
-                <span className="mb-1 block font-semibold text-slate-400">Mensagem (opcional)</span>
+                <span className="mb-1 block font-semibold text-slate-400">Deixe um recado (opcional)</span>
                 <input
                   type="text"
                   maxLength={32}
@@ -502,7 +501,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 <div className="shrink-0 rounded-lg bg-white p-1.5 shadow">
                   <img
                     src={pixQrDataUrl}
-                    alt="QR Code Pix para apoio ao desenvolvimento"
+                    alt="QR Code para retribuir a magia do Natal"
                     className="h-28 w-28 object-contain"
                   />
                 </div>
@@ -510,7 +509,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               <div className="min-w-0 flex-1 space-y-2 text-center sm:text-left">
                 <div className="text-[11px] text-slate-300">
                   <div className="font-semibold text-amber-200">
-                    {pixAmount ? `Valor selecionado: R$ ${pixAmount.toFixed(2).replace('.', ',')}` : 'Você escolhe o valor no app'}
+                    {pixAmount ? `Valor selecionado: R$ ${pixAmount.toFixed(2).replace('.', ',')}` : 'Você escolhe o valor no seu banco'}
                   </div>
                   <div className="truncate font-mono text-[10px] text-slate-400">
                     Chave Pix: {PIX_CONFIG.key}
@@ -550,8 +549,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
         <div className="mt-3 space-y-2.5">
           {hud.videoExport.audioTracks === 0 && (
             <div className="rounded-lg border border-rose-400/35 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
-              Este vídeo foi gerado <strong>sem trilha de áudio</strong>. Atualize o navegador ou
-              tente novamente em outro dispositivo.
+              Desta vez o filme saiu <strong>sem som</strong>. Tente de novo ou use outro
+              navegador.
             </div>
           )}
           <video
@@ -561,23 +560,26 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             playsInline
             className="mx-auto max-h-60 w-auto rounded-lg border border-amber-300/30 bg-black"
           />
+          <p className="text-center text-xs leading-relaxed text-slate-300">
+            Seu filme está pronto. Mostre para o mundo a noite que você viveu.
+          </p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <a
               href={hud.videoExport.videoUrl}
               download={hud.videoExport.fileName}
-              className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition-transform hover:bg-emerald-400 active:scale-95 sm:text-sm"
+              className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-300/40 bg-emerald-950/50 px-4 py-2.5 text-xs font-bold text-emerald-200 transition-transform hover:bg-emerald-900/60 active:scale-95 sm:text-sm"
             >
               <Download className="h-4 w-4 shrink-0" />
-              <span>Baixar Vídeo HD</span>
+              <span>Guardar meu filme</span>
             </a>
             {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
               <button
                 type="button"
                 onClick={handleShareVideo}
-                className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-300/40 bg-emerald-950/50 px-4 py-2.5 text-xs font-bold text-emerald-200 transition-transform hover:bg-emerald-900/60 active:scale-95 sm:text-sm"
+                className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 transition-transform hover:bg-emerald-400 active:scale-95 sm:text-sm"
               >
                 <Share2 className="h-4 w-4 shrink-0" />
-                <span>Compartilhar</span>
+                <span>Publicar nas redes</span>
               </button>
             )}
             <button
@@ -586,12 +588,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               className="flex min-h-[46px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-amber-300/40 bg-[#0d1d3d] px-4 py-2.5 text-xs font-bold text-amber-200 transition-transform hover:bg-[#132955] active:scale-95"
             >
               <Film className="h-4 w-4 shrink-0" />
-              <span>
-                {hud.videoExport.format === videoFormat &&
-                hud.videoExport.durationPreset === durationPreset
-                  ? `Regravar (${videoFormat})`
-                  : `Gerar (${videoFormat} · ${DURATION_OPTIONS.find((o) => o.value === durationPreset)?.label})`}
-              </span>
+              <span>Fazer outro filme</span>
             </button>
           </div>
         </div>
@@ -611,7 +608,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               else if (hud.phase === 'paused') engine?.setPaused(false);
             }}
             className="flex min-h-[44px] items-center gap-2 rounded-xl border border-white/15 bg-[#071126]/88 px-3 py-2 text-left text-sm font-bold text-slate-50 transition-transform active:scale-95"
-            aria-label="Pausar ou abrir menu"
+            aria-label={hud.phase === 'paused' ? 'Voltar ao voo' : 'Pausar a noite'}
           >
             <span className="font-display whitespace-nowrap text-sm tracking-tight text-amber-300 sm:text-base">
               Joulupukki Race
@@ -625,8 +622,8 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               type="button"
               onClick={() => engine?.cycleCamera()}
               className="flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#071126]/88 px-2.5 py-2 text-xs font-semibold text-slate-100 transition-transform active:scale-95"
-              title="Trocar câmera (C)"
-              aria-label="Trocar câmera"
+              title="Mudar o olhar (C)"
+              aria-label="Mudar o olhar"
             >
               <Camera className="h-4 w-4 text-sky-300" />
               <span className="hidden whitespace-nowrap sm:inline">
@@ -640,11 +637,11 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               type="button"
               onClick={() => engine?.openStudio()}
               className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-300/45 bg-[#071126]/92 px-2.5 py-2 text-xs font-bold text-amber-300 transition-transform hover:bg-[#0d1f42] active:scale-95"
-              title="Abrir Estúdio de Vídeo HD"
-              aria-label="Abrir Estúdio de Vídeo HD"
+              title="Abrir o filme do seu voo"
+              aria-label="Abrir o filme do seu voo"
             >
               <Film className="h-4 w-4 shrink-0" />
-              <span className="whitespace-nowrap">Estúdio</span>
+              <span className="whitespace-nowrap">Meu filme</span>
             </button>
           )}
 
@@ -652,7 +649,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             <div className="hidden items-center gap-1.5 rounded-xl border border-white/15 bg-[#071126]/84 px-3 py-2 text-xs font-medium text-emerald-200 lg:flex">
               <Compass className="h-3.5 w-3.5 text-emerald-400" />
               <span className="whitespace-nowrap">
-                {hud.freeFlightMode ? 'Voo Livre · Mantiqueira' : hud.currentSector}
+                {hud.freeFlightMode ? 'Voando livre pela serra' : hud.currentSector}
               </span>
             </div>
           )}
@@ -774,7 +771,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 <>
                   {hud.combo > 1 && <span className="text-white/25">·</span>}
                   <span className="font-mono-num text-emerald-300">
-                    Cadeia {hud.ringChain}x
+                    Sequência {hud.ringChain}x
                   </span>
                 </>
               )}
@@ -817,7 +814,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                         hud.deliveryPrecision === 'perfect' ? 'bg-emerald-400' : 'bg-amber-300'
                       }`}
                     >
-                      {hud.deliveryPrecision === 'perfect' ? 'LANÇAR!' : 'PREPARAR LANÇAMENTO'}
+                      {hud.deliveryPrecision === 'perfect' ? 'LANÇAR!' : 'PREPARE O PRESENTE'}
                     </span>
                   )}
                 </div>
@@ -837,7 +834,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             <div className="mx-auto mt-2.5 flex w-fit items-center gap-2 rounded-xl border border-emerald-400/45 bg-[#06241b]/92 px-3.5 py-1.5 text-xs font-semibold text-emerald-100 shadow-lg sm:text-sm">
               <Heart className="h-4 w-4 shrink-0 fill-rose-400 text-rose-400" />
               <span>
-                {hud.lastDeliveryBanner.isPerfect ? 'Entrega Perfeita!' : 'Presente Entregue!'}
+                {hud.lastDeliveryBanner.isPerfect ? 'Na mosca! Presente entregue.' : 'Presente entregue!'}
               </span>
               {hud.lastDeliveryBanner.combo > 1 && (
                 <span className="rounded bg-amber-400 px-1.5 py-0.5 text-[10px] font-extrabold text-slate-950">
@@ -862,7 +859,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               onPointerCancel={handleJoyPointerUp}
               className="relative flex h-28 w-28 touch-none items-center justify-center rounded-full border-2 border-white/20 bg-[#071126]/72 sm:h-32 sm:w-32"
               role="slider"
-              aria-label="Direção e altitude do trenó"
+              aria-label="Guiar o trenó"
               aria-valuetext="Controle direcional"
             >
               <div className="pointer-events-none absolute inset-3 rounded-full border border-white/10" />
@@ -928,7 +925,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               </div>
             </div>
             <div className="text-[11px] text-slate-300/85">
-              WASD/Setas voam · B frear · Espaço entregar · Shift turbo · E girar · C câmera
+              WASD/setas voam · B freia · Espaço entrega · Shift acelera · E gira · C muda o olhar
             </div>
           </div>
 
@@ -947,7 +944,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                     ? 'border-amber-300/80 bg-[#071126]/88 text-amber-200'
                     : 'border-white/15 bg-[#071126]/75 text-slate-400'
               }`}
-              aria-label="Giro 360 graus com ímã de estrelas (E)"
+              aria-label="Girar 360 graus (E)"
               title="Giro 360° (E)"
             >
               <RotateCw className={`h-4 w-4 ${hud.isRolling ? 'animate-spin' : ''}`} />
@@ -996,7 +993,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                   ? 'border-emerald-300 bg-emerald-500 text-slate-950'
                   : 'border-emerald-400/50 bg-[#071126]/88 text-emerald-300'
               }`}
-              aria-label="Turbo Estrela"
+              aria-label="Turbo"
             >
               <Zap className="h-4 w-4" />
               <span className="whitespace-nowrap">TURBO</span>
@@ -1018,10 +1015,10 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 }`}
                 aria-label={
                   hud.deliveryPrecision === 'perfect'
-                    ? 'Lançar Presente'
+                    ? 'Lançar o presente'
                     : hud.canDropNow
-                      ? 'Preparar Lançamento'
-                      : 'Entregar Presente'
+                      ? 'Preparar o presente'
+                      : 'Chegue perto da casa'
                 }
               >
                 <Gift className="h-7 w-7 sm:h-8 sm:w-8" />
@@ -1030,7 +1027,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                     ? 'LANÇAR!'
                     : hud.canDropNow
                       ? 'PREPARAR'
-                      : 'ENTREGAR'}
+                      : 'CHEGUE PERTO'}
                 </span>
               </button>
             )}
@@ -1054,26 +1051,33 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             <div className="flex flex-col justify-between p-5 sm:p-6">
               <div>
                 <div className="text-[11px] font-semibold tracking-wider text-amber-300">
-                  AGULHAS NEGRAS · MATA ATLÂNTICA · 14 CARTINHAS
+                  SERRA DA MANTIQUEIRA · NOITE DE NATAL · 14 PRESENTES
                 </div>
                 <h1 className="font-display mt-1 text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
                   Joulupukki Race
                 </h1>
                 <p className="mt-2 text-xs leading-relaxed text-slate-300 sm:text-sm">
-                  Sobrevoe as 14 casas de Penedo, Rio das Pedras e Agulhas Negras, prepare o lançamento na zona amarela e lance na zona verde. No final, gere seu vídeo em HD 30fps com direção automática para YouTube (16:9) ou Instagram (9:16).
+                  Esta noite eu preciso de você. São 14 crianças entre Penedo, Itatiaia e
+                  Visconde de Mauá esperando o primeiro presente de Natal. Voe comigo sobre a
+                  Mantiqueira, encontre as casinhas iluminadas e entregue cada presente. No fim
+                  da noite, eu te dou o seu: um filme do seu voo sob as Agulhas Negras, para você
+                  mostrar a quem quiser.
                 </p>
 
                 <div className="mt-3 grid grid-cols-1 gap-2 border-t border-white/10 pt-3 text-xs sm:grid-cols-2">
                   <div>
-                    <div className="font-bold text-emerald-300">No Celular</div>
+                    <div className="font-bold text-emerald-300">No celular</div>
                     <p className="mt-0.5 text-slate-300">
-                      Direcional esquerdo guia. Use <strong>GIRAR</strong>, <strong>FREAR</strong> e toque em <strong>LANÇAR!</strong>.
+                      O direcional guia o trenó. Chegue perto da casa, toque em{' '}
+                      <strong>PREPARAR</strong> e lance quando a mira ficar verde.
                     </p>
                   </div>
                   <div>
-                    <div className="font-bold text-amber-300">No Computador</div>
+                    <div className="font-bold text-amber-300">No computador</div>
                     <p className="mt-0.5 text-slate-300">
-                      <strong>WASD</strong>/Setas voam, <strong>E</strong> gira 360°, <strong>B</strong> freia, <strong>Espaço</strong> lança, <strong>Shift</strong> Turbo.
+                      <strong>WASD</strong> ou setas voam; <strong>E</strong> gira,{' '}
+                      <strong>B</strong> freia, <strong>Espaço</strong> entrega e{' '}
+                      <strong>Shift</strong> acelera.
                     </p>
                   </div>
                 </div>
@@ -1096,9 +1100,9 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                     )}
                     {hud.bestScore > 0 && (
                       <span>
-                        Recorde:{' '}
+                        Sua melhor pontuação:{' '}
                         <strong className="font-mono-num text-emerald-300">
-                          {hud.bestScore} pts
+                          {hud.bestScore} pontos
                         </strong>
                       </span>
                     )}
@@ -1113,7 +1117,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                   className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-400 px-6 py-3 font-display text-base font-extrabold text-slate-950 transition-transform hover:bg-amber-300 active:scale-95"
                 >
                   <Play className="h-5 w-5 fill-current" />
-                  <span>VOAR AGORA (14 CARTINHAS)</span>
+                  <span>ACEITAR O CONVITE · 14 PRESENTES</span>
                 </button>
 
                 <button
@@ -1122,7 +1126,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                   className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-5 py-2.5 text-sm font-bold text-emerald-200 transition-transform hover:bg-emerald-500/25 active:scale-95"
                 >
                   <Compass className="h-4 w-4 shrink-0" />
-                  <span>VOO LIVRE NA MANTIQUEIRA</span>
+                  <span>SÓ QUERO VOAR PELA SERRA</span>
                 </button>
 
                 <div className="mt-3 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-t border-white/10 pt-2.5 text-xs text-slate-400">
@@ -1152,13 +1156,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
         <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[#040918]/74 p-4">
           <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-white/15 bg-[#081329]/95 p-6 text-center shadow-2xl">
             <div className="text-[11px] font-semibold tracking-wider text-amber-300">
-              {hud.freeFlightMode ? 'VOO LIVRE · MANTIQUEIRA' : 'SERRA DA MANTIQUEIRA · PENEDO'}
+              {hud.freeFlightMode ? 'VOO LIVRE PELA SERRA' : 'UMA PAUSA NA NOITE'}
             </div>
-            <h2 className="font-display mt-1 text-2xl font-bold text-white">Voo Pausado</h2>
+            <h2 className="font-display mt-1 text-2xl font-bold text-white">Um instante no céu</h2>
             <p className="mt-1 text-sm text-slate-300">
               {hud.freeFlightMode
-                ? `${formatTimer(hud.elapsedSeconds)} de voo · ${hud.score} pts`
-                : `${hud.deliveredCount} de ${hud.totalKids} presentes entregues · ${hud.score} pts`}
+                ? `${formatTimer(hud.elapsedSeconds)} de voo · ${hud.score} pontos`
+                : `${hud.deliveredCount} de ${hud.totalKids} presentes entregues · ${hud.score} pontos`}
             </p>
 
             <div className="mt-5 flex flex-col gap-2.5">
@@ -1168,7 +1172,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-500 px-5 py-2.5 font-bold text-slate-950 transition-transform active:scale-95"
               >
                 <Play className="h-4 w-4 fill-current" />
-                <span>Continuar Voo</span>
+                <span>Voltar ao trenó</span>
               </button>
               {hud.recordedSeconds >= 1.5 && (
                 <button
@@ -1177,7 +1181,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                   className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-400 px-5 py-2.5 font-bold text-slate-950 transition-transform active:scale-95"
                 >
                   <Film className="h-4 w-4" />
-                  <span>Abrir Estúdio de Vídeo HD</span>
+                  <span>Preparar meu filme</span>
                 </button>
               )}
               {!hud.freeFlightMode && (
@@ -1187,7 +1191,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                   className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-5 py-2.5 text-sm font-bold text-emerald-200 transition-transform active:scale-95"
                 >
                   <Compass className="h-4 w-4" />
-                  <span>Ir para Voo Livre</span>
+                  <span>Só voar pela serra</span>
                 </button>
               )}
               <button
@@ -1196,7 +1200,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-slate-800 px-5 py-2.5 font-semibold text-slate-100 transition-transform active:scale-95"
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>Reiniciar Voo</span>
+                <span>Começar a noite de novo</span>
               </button>
               <button
                 type="button"
@@ -1204,16 +1208,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/35 bg-amber-400/10 px-5 py-2.5 text-sm font-bold text-amber-200 transition-transform hover:bg-amber-400/20 active:scale-95"
               >
                 <Home className="h-4 w-4" />
-                <span>Menu Principal</span>
+                <span>Voltar ao convite</span>
               </button>
             </div>
 
             <div className="mt-4 rounded-xl border border-white/10 bg-[#050d1d] p-3 text-left">
               <div className="flex items-center justify-between gap-2 text-[11px]">
-                <span className="font-bold text-slate-200">Qualidade gráfica</span>
-                <span className="font-mono-num shrink-0 font-bold text-emerald-300">
-                  {hud.fps} FPS · {Math.round(hud.renderScale * 100)}% · meta 24
-                </span>
+                <span className="font-bold text-slate-200">Como quer ver a Mantiqueira?</span>
+                {showDiagnostics && (
+                  <span className="font-mono-num shrink-0 font-bold text-emerald-300">
+                    {hud.fps} FPS · {Math.round(hud.renderScale * 100)}% · meta 24
+                  </span>
+                )}
               </div>
               <div className="mt-2 grid grid-cols-4 gap-1 rounded-lg bg-[#09152d] p-1">
                 {QUALITY_OPTIONS.map((opt) => {
@@ -1235,14 +1241,13 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 })}
               </div>
               <p className="mt-1.5 text-[10px] leading-relaxed text-slate-400">
-                <strong className="text-slate-200">Auto</strong> busca a maior resolução que
-                mantém 24 FPS; <strong className="text-slate-200">Baixa</strong> fixa em 50% para
-                máximo desempenho.
+                No automático, a imagem se ajusta sozinha para o trenó voar leve. Escolha{' '}
+                <strong className="text-slate-200">Nítida</strong> para ver cada detalhe da serra.
               </p>
-              {hud.softwareRenderer && (
+              {showDiagnostics && hud.softwareRenderer && (
                 <p className="mt-1.5 rounded-md border border-amber-300/25 bg-amber-400/10 px-2 py-1.5 text-[10px] leading-relaxed text-amber-200">
                   O Chrome está usando <strong>renderização por software</strong> (sem GPU).
-                  É normal o processo usar muita CPU; o modo Baixa reduz o custo e limita a
+                  É normal o processo usar muita CPU; o modo Fluida reduz o custo e limita a
                   renderização a 24 FPS.
                 </p>
               )}
@@ -1273,13 +1278,14 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
         <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[#040918]/80 p-3 sm:p-5">
           <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-300/35 bg-[#081329]/95 p-5 text-center shadow-2xl sm:p-6">
             <div className="text-xs font-semibold tracking-wider text-amber-300">
-              {hud.freeFlightMode ? 'VOO LIVRE NA MANTIQUEIRA' : 'ESTÚDIO DURANTE O VOO'}
+              {hud.freeFlightMode ? 'VOO LIVRE PELA SERRA' : 'SEU PRESENTE DE NATAL'}
             </div>
             <h2 className="font-display mt-1 text-2xl font-extrabold text-white sm:text-3xl">
-              Gravar Suas Manobras
+              O filme do seu voo
             </h2>
             <p className="mt-1 text-xs text-slate-300 sm:text-sm">
-              {formatTimer(hud.recordedSeconds)} de voo na memória · Escolha o formato e a duração para gerar seu vídeo em HD 30fps.
+              Papai Noel guardou cada segundo desta noite. Escolha como quer receber o seu filme
+              e mostre para quem você quiser.
             </p>
 
             {renderVideoStudioBlock()}
@@ -1292,7 +1298,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-400 px-5 py-2.5 text-sm font-extrabold text-slate-950 transition-transform hover:bg-amber-300 active:scale-95 disabled:opacity-50"
               >
                 <Play className="h-4 w-4 fill-current" />
-                <span>Voltar ao Voo</span>
+                <span>Voltar ao céu</span>
               </button>
               <button
                 type="button"
@@ -1301,7 +1307,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-white/15 bg-slate-800 px-5 py-2.5 text-sm font-semibold text-slate-100 transition-transform active:scale-95 disabled:opacity-50"
               >
                 <RotateCcw className="h-4 w-4" />
-                <span>Novo Voo</span>
+                <span>Começar outra noite</span>
               </button>
               <button
                 type="button"
@@ -1310,7 +1316,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/30 bg-amber-400/10 px-5 py-2.5 text-sm font-bold text-amber-200 transition-transform hover:bg-amber-400/20 active:scale-95 disabled:opacity-50"
               >
                 <Home className="h-4 w-4" />
-                <span>Menu Principal</span>
+                <span>Voltar ao convite</span>
               </button>
             </div>
           </div>
@@ -1322,13 +1328,18 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
         <div className="pointer-events-auto fixed inset-0 z-20 flex items-center justify-center bg-[#040918]/78 p-3 sm:p-5">
           <div className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-2xl border border-amber-300/35 bg-[#081329]/95 p-5 text-center shadow-2xl sm:p-6">
             <div className="text-xs font-semibold tracking-wider text-emerald-300">
-              SERRA DA MANTIQUEIRA · 14 CARTINHAS REALIZADAS
+              A NOITE TERMINOU · 14 PRESENTES ENTREGUES
             </div>
             <h2 className="font-display mt-1 text-3xl font-extrabold text-white">
               Feliz Natal!
             </h2>
             <p className="mt-1 text-xs text-slate-300 sm:text-sm">
-              Todas as crianças de Penedo a Visconde de Mauá estão celebrando com seus presentes na noite estrelada!
+              As crianças de Penedo a Visconde de Mauá estão dormindo com os presentes que você
+              entregou. A Mantiqueira inteira brilhou com você.
+            </p>
+            <p className="mt-1.5 text-xs text-amber-200 sm:text-sm">
+              Agora é a sua vez de receber: o filme do seu voo está logo abaixo. Assista, guarde e
+              mostre para quem você quiser.
             </p>
 
             <div className="mt-3 flex justify-center gap-2 text-amber-300">
@@ -1344,19 +1355,19 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
 
             <div className="mt-3.5 grid grid-cols-2 gap-2 border-t border-white/10 pt-3.5 text-sm sm:grid-cols-4">
               <div className="rounded-xl bg-[#0d1d3d] p-2.5">
-                <div className="text-[11px] text-slate-400">Pontuação</div>
+                <div className="text-[11px] text-slate-400">Sua pontuação</div>
                 <div className="font-mono-num text-base font-bold text-amber-300 sm:text-lg">
                   {hud.score}
                 </div>
               </div>
               <div className="rounded-xl bg-[#0d1d3d] p-2.5">
-                <div className="text-[11px] text-slate-400">Perfeitas</div>
+                <div className="text-[11px] text-slate-400">Entregas perfeitas</div>
                 <div className="font-mono-num text-base font-bold text-emerald-300 sm:text-lg">
                   {hud.perfectCount}/{hud.totalKids}
                 </div>
               </div>
               <div className="rounded-xl bg-[#0d1d3d] p-2.5">
-                <div className="text-[11px] text-slate-400">Tempo</div>
+                <div className="text-[11px] text-slate-400">Sua noite</div>
                 <div className="font-mono-num text-base font-bold text-white sm:text-lg">
                   {formatTimer(hud.elapsedSeconds)}
                 </div>
@@ -1377,7 +1388,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 <div className="mb-1.5 flex items-center justify-between text-xs font-bold text-amber-200">
                   <span className="flex items-center gap-1.5">
                     <Heart className="h-3.5 w-3.5 fill-rose-400 text-rose-400" />
-                    Álbum das Cartinhas Realizadas
+                    As cartinhas que você realizou
                   </span>
                   <span className="font-mono-num text-[11px] text-slate-400">
                     {hud.memories.length}/{hud.totalKids}
@@ -1406,7 +1417,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                             ? 'bg-amber-400 text-slate-950'
                             : 'bg-emerald-500/20 text-emerald-300'
                         }`}
-                        title={mem.isPerfect ? 'Entrega Perfeita' : 'Presente Entregue'}
+                        title={mem.isPerfect ? 'Na mosca! Entrega perfeita' : 'Presente entregue'}
                       >
                         {mem.isPerfect ? (
                           <Star className="h-3 w-3 fill-current" />
@@ -1427,7 +1438,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-amber-400 px-6 py-3 font-display text-base font-extrabold text-slate-950 transition-transform hover:bg-amber-300 active:scale-95"
               >
                 <RotateCcw className="h-5 w-5" />
-                <span>VOAR NOVAMENTE</span>
+                <span>VIVER OUTRA NOITE</span>
               </button>
 
               <button
@@ -1436,7 +1447,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-5 py-2.5 text-sm font-bold text-emerald-200 transition-transform hover:bg-emerald-500/25 active:scale-95"
               >
                 <Compass className="h-4 w-4" />
-                <span>Passeio Livre pela Serra</span>
+                <span>Só voar pela serra</span>
               </button>
 
               <button
@@ -1445,7 +1456,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
                 className="flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/30 bg-amber-400/10 px-5 py-2.5 text-sm font-bold text-amber-200 transition-transform hover:bg-amber-400/20 active:scale-95"
               >
                 <Home className="h-4 w-4" />
-                <span>MENU PRINCIPAL</span>
+                <span>VOLTAR AO CONVITE</span>
               </button>
             </div>
 

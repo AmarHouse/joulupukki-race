@@ -47,7 +47,7 @@ const INITIAL_HUD: HudSnapshot = {
     totalFrames: 0,
     shotLabel: '',
     videoUrl: null,
-    fileName: 'joulupukki-natal-16x9.mp4',
+    fileName: 'meu-voo-com-papai-noel-16x9.mp4',
     mimeType: 'video/mp4',
     errorMessage: null,
     audioStatus: 'unavailable',

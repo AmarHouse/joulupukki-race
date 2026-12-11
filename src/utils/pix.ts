@@ -2,7 +2,7 @@ export const PIX_CONFIG = {
   key: '2c14ae98-03f8-4ee2-977b-f92f45c0d7a4',
   merchant: 'JOULUPUKKI RACE',
   city: 'SAO PAULO',
-  defaultMessage: 'Apoio a manutencao do software',
+  defaultMessage: 'Obrigado por manter a magia do Natal',
 };
 
 export const PIX_PRESET_VALUES = [5, 10, 20, 50, 100] as const;

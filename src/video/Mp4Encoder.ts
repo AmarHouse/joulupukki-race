@@ -87,7 +87,7 @@ export async function encodeCanvasToMp4(
 
   const videoConfig = await pickSupportedVideoConfig(width, height, fps);
   if (!videoConfig) {
-    throw new Error('WebCodecs H.264 não disponível neste navegador.');
+    throw new Error('Este navegador não consegue gravar o seu filme. Tente o Chrome, Edge ou Safari atualizado.');
   }
 
   // Decide the audio strategy *before* creating the muxer: once chunks are
