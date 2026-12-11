@@ -1,602 +1,177 @@
 import * as THREE from 'three';
+import { DeliveryRecord, VideoFormat } from '../types/game';
 import {
-  DeliveryRecord,
-  FlightEvent,
-  FlightKeyframe,
-  HouseTarget,
-  VideoDurationPreset,
-  VideoFormat,
-} from '../types/game';
-
-export interface ReplaySegment {
-  videoStart: number;
-  videoEnd: number;
-  flightStart: number;
-  flightEnd: number;
-  kind: 'opening' | 'delivery' | 'maneuver' | 'cruise' | 'finale';
-}
-
-export interface DeliveryAudioCue {
-  launchVideoT: number;
-  landVideoT: number;
-  isPerfect: boolean;
-}
-
-export interface ReplayTimeline {
-  preset: VideoDurationPreset;
-  keyframes: FlightKeyframe[];
-  deliveries: DeliveryRecord[];
-  events: FlightEvent[];
-  segments: ReplaySegment[];
-  deliveryVideoCues: DeliveryAudioCue[];
-  flightDuration: number;
-  videoDuration: number;
-  mapVideoToFlightTime: (videoTime: number) => number;
-  getSegmentIndexAt: (videoTime: number) => number;
-}
+  EditPlan,
+  ShotType,
+  WorldCues,
+  keyframeForward,
+  sampleKeyframeAt,
+} from './EditPlan';
+import { evaluateRig } from './CameraRigs';
+import { ensureCameraSafe } from './CameraSafety';
 
 export interface DirectorFrame {
   position: THREE.Vector3;
   lookAt: THREE.Vector3;
   fov: number;
+  roll: number;
   shotLabel: string;
   activeDelivery: DeliveryRecord | null;
+  isBroll: boolean;
 }
 
-function lerpAngle(a: number, b: number, t: number): number {
-  let diff = b - a;
-  while (diff > Math.PI) diff -= Math.PI * 2;
-  while (diff < -Math.PI) diff += Math.PI * 2;
-  return a + diff * t;
-}
+const SHOT_LABELS: Record<ShotType, string> = {
+  'opening-crane': 'Abertura · Serra da Mantiqueira',
+  'establishing-peak': 'Agulhas Negras · Establishing',
+  'establishing-river': 'Rio das Pedras · Establishing',
+  'ground-pass': 'Nível do Chão · Passagem',
+  'ground-sky': 'Chão · Céu Estrelado',
+  'ridge-tele': 'Teleobjetiva · Agulhas Negras',
+  'river-skim': 'Rasante · Rio das Pedras',
+  'forest-corridor': 'Corredor da Mata Atlântica',
+  chase: 'Perseguição Aérea',
+  front: 'Frontal · Renas',
+  'side-dolly': 'Travelling Lateral',
+  'wing-mount': 'Câmera na Asa',
+  pov: '1ª Pessoa',
+  'drone-orbit': 'Drone · Órbita',
+  'drone-reveal': 'Drone · Revelação',
+  'top-down': 'Voo Zenital',
+  'delivery-approach': 'Entrega · Aproximação',
+  'delivery-drop': 'Entrega · Paraquedas',
+  'delivery-kid': 'Entrega · Varanda',
+  'portal-flythrough': 'Portal Estelar',
+  'roll-arc': 'Manobra · Giro 360°',
+  'finale-orbit': 'Grande Finale',
+  'broll-peak': 'Agulhas Negras',
+  'broll-river': 'Rio das Pedras',
+  'broll-houses': 'Casinhas Iluminadas',
+  'broll-village': 'Vale da Mantiqueira',
+};
 
-interface HighlightCandidate {
-  flightStart: number;
-  flightEnd: number;
-  priority: number;
-  kind: 'delivery' | 'maneuver' | 'cruise';
-  delivery?: DeliveryRecord;
-}
-
-function findBestManeuverPeakTime(
-  keyframes: FlightKeyframe[],
-  tStart: number,
-  tEnd: number
-): number {
-  let bestT = (tStart + tEnd) * 0.5;
-  let bestScore = -1;
-  for (const kf of keyframes) {
-    if (kf.t < tStart || kf.t > tEnd) continue;
-    const score =
-      Math.abs(kf.steer) * 1.3 +
-      Math.abs(kf.bank) * 1.6 +
-      Math.abs(kf.pitchIn) * 1.1 +
-      (kf.isBoosting ? 0.6 : 0) +
-      (kf.rollAngle > 0.05 ? 2.5 : 0);
-    if (score > bestScore) {
-      bestScore = score;
-      bestT = kf.t;
-    }
+function dampingFor(type: ShotType): number {
+  if (type === 'ground-pass' || type === 'ground-sky' || type === 'ridge-tele' || type === 'river-skim' || type === 'forest-corridor' || type === 'delivery-kid') {
+    return 22;
   }
-  return bestT;
-}
-
-function buildHighlightTimeline(
-  preset: VideoDurationPreset,
-  targetSeconds: number,
-  keyframes: FlightKeyframe[],
-  deliveries: DeliveryRecord[],
-  events: FlightEvent[],
-  flightDuration: number
-): ReplayTimeline {
-  const openingDur = Math.min(2.1, Math.max(1.1, flightDuration * 0.14));
-  const finaleDur = 2.2;
-  const availableForClips = Math.max(4, targetSeconds - openingDur - finaleDur);
-
-  const sortedDeliveries = [...deliveries].sort((a, b) => a.t - b.t);
-  const sortedEvents = [...events].sort((a, b) => a.t - b.t);
-  const segments: ReplaySegment[] = [];
-  const cues: DeliveryAudioCue[] = [];
-
-  // Opening segment at natural 1.0x speed
-  let vCursor = 0;
-  segments.push({
-    videoStart: 0,
-    videoEnd: openingDur,
-    flightStart: 0,
-    flightEnd: Math.min(flightDuration, openingDur),
-    kind: 'opening',
-  });
-  vCursor = openingDur;
-
-  const bodyStart = Math.min(flightDuration, openingDur);
-  const bodyEnd = Math.max(bodyStart + 0.5, flightDuration - 1.0);
-  const bodySpan = Math.max(0.5, bodyEnd - bodyStart);
-
-  // Build a highlight montage spanning the route without changing natural motion speed.
-  const avgClipVideo = preset === '15s' ? 2.4 : 2.9;
-  const maxBuckets = Math.max(1, Math.round(availableForClips / avgClipVideo));
-  const bucketCount = Math.min(maxBuckets, Math.max(1, Math.floor(bodySpan / 1.8)));
-  const perClipVideo = availableForClips / bucketCount;
-
-  const chosen: HighlightCandidate[] = [];
-  let minAllowedFlight = bodyStart;
-
-  for (let b = 0; b < bucketCount; b++) {
-    const bStart = Math.max(minAllowedFlight, bodyStart + (b * bodySpan) / bucketCount);
-    const bEnd = Math.max(bStart + 0.6, bodyStart + ((b + 1) * bodySpan) / bucketCount);
-
-    // 1. Prefer deliveries in this time bucket, always at natural 1.0x speed.
-    const bucketDeliveries = sortedDeliveries.filter(
-      (d) => d.t >= bStart && d.t <= bEnd
-    );
-    if (bucketDeliveries.length > 0) {
-      const bestDel =
-        bucketDeliveries.find((d) => d.isPerfect) ?? bucketDeliveries[0];
-      const flightSpan = Math.min(bEnd - bStart + 1.2, perClipVideo);
-      let fStart = Math.max(minAllowedFlight, bestDel.launchTime - Math.max(0.45, flightSpan * 0.35));
-      let fEnd = Math.min(flightDuration, fStart + flightSpan);
-      if (fEnd < bestDel.t + 0.6 && flightDuration >= bestDel.t + 0.6) {
-        fEnd = Math.min(flightDuration, bestDel.t + 0.8);
-        fStart = Math.max(minAllowedFlight, fEnd - flightSpan);
-      }
-      if (fEnd > fStart + 0.4) {
-        chosen.push({
-          flightStart: fStart,
-          flightEnd: fEnd,
-          priority: 100,
-          kind: 'delivery',
-          delivery: bestDel,
-        });
-        minAllowedFlight = fEnd;
-        continue;
-      }
-    }
-
-    // 2. Otherwise prefer barrel rolls or star ring passes, also at natural speed.
-    const bucketEvent =
-      sortedEvents.find((ev) => ev.type === 'roll' && ev.t >= bStart && ev.t <= bEnd) ??
-      sortedEvents.find((ev) => ev.type === 'ring' && ev.t >= bStart && ev.t <= bEnd);
-
-    const flightSpan = Math.min(Math.max(1.0, bEnd - bStart), perClipVideo);
-    const centerT = bucketEvent
-      ? bucketEvent.t
-      : findBestManeuverPeakTime(keyframes, bStart, bEnd);
-    let fStart = Math.max(minAllowedFlight, centerT - flightSpan * 0.45);
-    let fEnd = Math.min(flightDuration, fStart + flightSpan);
-    if (fEnd - fStart < 0.6) {
-      fStart = Math.max(0, Math.min(minAllowedFlight, flightDuration - 0.8));
-      fEnd = Math.min(flightDuration, fStart + 0.8);
-    }
-
-    chosen.push({
-      flightStart: fStart,
-      flightEnd: fEnd,
-      priority: bucketEvent ? 75 : 45,
-      kind: bucketEvent ? 'maneuver' : 'cruise',
-    });
-    minAllowedFlight = fEnd;
+  if (type === 'wing-mount' || type === 'pov') return 14;
+  if (type === 'delivery-drop' || type === 'delivery-approach') return 10;
+  if (type === 'chase' || type === 'front' || type === 'side-dolly') return 7;
+  if (type === 'drone-orbit' || type === 'drone-reveal' || type === 'broll-peak' || type === 'broll-river' || type === 'broll-houses' || type === 'broll-village') {
+    return 3.2;
   }
-
-  for (const item of chosen) {
-    const rawDur = Math.max(0.3, item.flightEnd - item.flightStart);
-    const clipVideoDur = Math.max(0.5, rawDur);
-
-    segments.push({
-      videoStart: vCursor,
-      videoEnd: vCursor + clipVideoDur,
-      flightStart: item.flightStart,
-      flightEnd: item.flightEnd,
-      kind: item.kind,
-    });
-
-    if (item.delivery) {
-      const spanF = Math.max(0.01, item.flightEnd - item.flightStart);
-      const launchAlpha = THREE.MathUtils.clamp((item.delivery.launchTime - item.flightStart) / spanF, 0, 1);
-      const landAlpha = THREE.MathUtils.clamp((item.delivery.t - item.flightStart) / spanF, 0, 1);
-      cues.push({
-        launchVideoT: vCursor + launchAlpha * clipVideoDur,
-        landVideoT: vCursor + landAlpha * clipVideoDur,
-        isPerfect: item.delivery.isPerfect,
-      });
-    }
-
-    vCursor += clipVideoDur;
-  }
-
-  // Extend the finale backward when short highlight clips leave time in the preset.
-  // This fills the requested duration with natural motion, never slow motion or a frozen frame.
-  const actualFinaleDur = Math.max(finaleDur, targetSeconds - vCursor);
-  const finaleFlightStart = Math.max(0, flightDuration - actualFinaleDur);
-  segments.push({
-    videoStart: vCursor,
-    videoEnd: vCursor + actualFinaleDur,
-    flightStart: finaleFlightStart,
-    flightEnd: flightDuration,
-    kind: 'finale',
-  });
-  const videoDuration = vCursor + actualFinaleDur;
-
-  const getSegmentIndexAt = (vt: number): number => {
-    for (let i = 0; i < segments.length; i++) {
-      if (vt <= segments[i].videoEnd || i === segments.length - 1) return i;
-    }
-    return segments.length - 1;
-  };
-
-  const mapVideoToFlightTime = (vt: number): number => {
-    if (vt <= 0) return 0;
-    const seg = segments[getSegmentIndexAt(vt)];
-    const spanV = Math.max(0.0001, seg.videoEnd - seg.videoStart);
-    const alpha = THREE.MathUtils.clamp((vt - seg.videoStart) / spanV, 0, 1);
-    return THREE.MathUtils.lerp(seg.flightStart, seg.flightEnd, alpha);
-  };
-
-  return {
-    preset,
-    keyframes,
-    deliveries: sortedDeliveries,
-    events: sortedEvents,
-    segments,
-    deliveryVideoCues: cues,
-    flightDuration,
-    videoDuration,
-    mapVideoToFlightTime,
-    getSegmentIndexAt,
-  };
-}
-
-export function buildReplayTimeline(
-  keyframes: FlightKeyframe[],
-  deliveries: DeliveryRecord[],
-  events: FlightEvent[] = [],
-  preset: VideoDurationPreset = '30s'
-): ReplayTimeline {
-  const flightDuration = keyframes.length > 0 ? keyframes[keyframes.length - 1].t : 1;
-  const sortedDeliveries = [...deliveries].sort((a, b) => a.t - b.t);
-  const sortedEvents = [...events].sort((a, b) => a.t - b.t);
-
-  const targetSec =
-    preset === '15s'
-      ? 15
-      : preset === '30s'
-        ? 30
-        : preset === '45s'
-          ? 45
-          : preset === '60s'
-            ? 60
-            : flightDuration + 2.2;
-  const padTail = 2.2;
-
-  // Full mode OR recorded flight fits inside targetSec at 1.0x -> faithful 1.0x real-time replay!
-  if (preset === 'full' || flightDuration + padTail <= targetSec || keyframes.length < 2) {
-    const videoDuration = Math.max(4.5, flightDuration + padTail);
-    const cues: DeliveryAudioCue[] = sortedDeliveries.map((d) => ({
-      launchVideoT: d.launchTime,
-      landVideoT: d.t,
-      isPerfect: d.isPerfect,
-    }));
-    const segments: ReplaySegment[] = [
-      {
-        videoStart: 0,
-        videoEnd: flightDuration,
-        flightStart: 0,
-        flightEnd: flightDuration,
-        kind: 'cruise',
-      },
-      {
-        videoStart: flightDuration,
-        videoEnd: videoDuration,
-        flightStart: flightDuration,
-        flightEnd: flightDuration,
-        kind: 'finale',
-      },
-    ];
-    return {
-      preset,
-      keyframes,
-      deliveries: sortedDeliveries,
-      events: sortedEvents,
-      segments,
-      deliveryVideoCues: cues,
-      flightDuration,
-      videoDuration,
-      mapVideoToFlightTime: (vt: number) => Math.min(flightDuration, Math.max(0, vt)),
-      getSegmentIndexAt: (vt: number) => (vt >= flightDuration ? 1 : 0),
-    };
-  }
-
-  // Longer flights become a montage of natural-speed clips. Never time-warp the replay:
-  // a 30 fps export must show the same motion speed on every device and in every preset.
-  return buildHighlightTimeline(
-    preset,
-    targetSec,
-    keyframes,
-    sortedDeliveries,
-    sortedEvents,
-    flightDuration
-  );
-}
-
-export function sampleKeyframeAt(keyframes: FlightKeyframe[], flightTime: number): FlightKeyframe {
-  if (keyframes.length === 0) {
-    return {
-      t: 0,
-      x: 0,
-      y: 45,
-      z: 0,
-      yaw: 0,
-      pitch: 0,
-      bank: 0,
-      rollAngle: 0,
-      speedNorm: 0.4,
-      isBoosting: false,
-      steer: 0,
-      pitchIn: 0,
-    };
-  }
-  if (flightTime <= keyframes[0].t) return keyframes[0];
-  const last = keyframes[keyframes.length - 1];
-  if (flightTime >= last.t) return last;
-
-  let lo = 0;
-  let hi = keyframes.length - 1;
-  while (lo < hi - 1) {
-    const mid = (lo + hi) >> 1;
-    if (keyframes[mid].t <= flightTime) lo = mid;
-    else hi = mid;
-  }
-
-  const a = keyframes[lo];
-  const b = keyframes[hi];
-  const span = Math.max(0.0001, b.t - a.t);
-  const alpha = THREE.MathUtils.clamp((flightTime - a.t) / span, 0, 1);
-
-  return {
-    t: flightTime,
-    x: THREE.MathUtils.lerp(a.x, b.x, alpha),
-    y: THREE.MathUtils.lerp(a.y, b.y, alpha),
-    z: THREE.MathUtils.lerp(a.z, b.z, alpha),
-    yaw: lerpAngle(a.yaw, b.yaw, alpha),
-    pitch: THREE.MathUtils.lerp(a.pitch, b.pitch, alpha),
-    bank: THREE.MathUtils.lerp(a.bank, b.bank, alpha),
-    rollAngle: THREE.MathUtils.lerp(a.rollAngle, b.rollAngle, alpha),
-    speedNorm: THREE.MathUtils.lerp(a.speedNorm, b.speedNorm, alpha),
-    isBoosting: alpha < 0.5 ? a.isBoosting : b.isBoosting,
-    steer: THREE.MathUtils.lerp(a.steer, b.steer, alpha),
-    pitchIn: THREE.MathUtils.lerp(a.pitchIn, b.pitchIn, alpha),
-  };
+  if (type === 'finale-orbit') return 3.6;
+  return 6;
 }
 
 export class CinematicDirector {
   private camPos = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private camFov = 58;
+  private camRoll = 0;
   private initialized = false;
-  private lastShotKey = '';
+  private lastSegmentIndex = -1;
 
-  private _euler = new THREE.Euler();
-  private _forward = new THREE.Vector3();
-  private _right = new THREE.Vector3();
-  private _sleighPos = new THREE.Vector3();
-  private _desiredPos = new THREE.Vector3();
-  private _desiredLook = new THREE.Vector3();
-  private _sideVec = new THREE.Vector3();
-
-  public reset() {
+  public reset(): void {
     this.initialized = false;
-    this.lastShotKey = '';
+    this.lastSegmentIndex = -1;
+    this.camRoll = 0;
   }
 
   public evaluateCamera(
     videoTime: number,
-    flightTime: number,
-    kf: FlightKeyframe,
-    timeline: ReplayTimeline,
-    houses: HouseTarget[],
+    plan: EditPlan,
+    world: WorldCues,
     format: VideoFormat,
     dtVideo: number,
     forceCut = false
   ): DirectorFrame {
-    const isPortrait = format === '9:16';
-    const fovBoost = isPortrait ? 9 : 0;
-
-    this._euler.set(kf.pitch, kf.yaw, 0, 'YXZ');
-    this._forward.set(0, 0, -1).applyEuler(this._euler).normalize();
-    this._right.set(-this._forward.z, 0, this._forward.x).normalize();
-    this._sleighPos.set(kf.x, kf.y, kf.z);
-
-    const openingEnd = timeline.segments[0]?.kind === 'opening' ? timeline.segments[0].videoEnd : 2.3;
-    const finaleStart = timeline.videoDuration - 2.3;
-    const inOpening = videoTime < openingEnd;
-    const inFinale = videoTime >= finaleStart;
-
-    let focusDelivery: DeliveryRecord | null = null;
-    for (const d of timeline.deliveries) {
-      if (flightTime >= d.launchTime - 0.55 && flightTime <= d.t + 1.65) {
-        focusDelivery = d;
-        break;
-      }
-    }
-
-    let activeCaption: DeliveryRecord | null = null;
-    for (let i = timeline.deliveries.length - 1; i >= 0; i--) {
-      const d = timeline.deliveries[i];
-      if (flightTime >= d.launchTime && flightTime <= d.t + 2.1) {
-        activeCaption = d;
-        break;
-      }
-    }
-
-    const activeRoll = timeline.events.find(
-      (ev) => ev.type === 'roll' && flightTime >= ev.t - 0.4 && flightTime <= ev.t + 1.25
+    const segmentIndex = plan.getSegmentIndexAt(videoTime);
+    const segment = plan.segments[segmentIndex] ?? plan.segments[plan.segments.length - 1];
+    const flightTime = plan.mapVideoToFlightTime(videoTime);
+    const kf = sampleKeyframeAt(plan.keyframes, flightTime);
+    const progress = THREE.MathUtils.clamp(
+      (videoTime - segment.videoStart) /
+        Math.max(0.0001, segment.videoEnd - segment.videoStart),
+      0,
+      1
     );
-    const activeRing = !activeRoll
-      ? timeline.events.find(
-          (ev) => ev.type === 'ring' && flightTime >= ev.t - 0.6 && flightTime <= ev.t + 0.85
-        )
-      : undefined;
 
-    let shotKey = '';
-    let shotLabel = '';
-    let targetFov = 58 + fovBoost;
-    let instantCut = forceCut;
+    const pose = evaluateRig({
+      shot: segment.shot,
+      segment,
+      videoTime,
+      progress,
+      flightTime,
+      kf,
+      plan,
+      world,
+      format,
+    });
 
-    if (inOpening) {
-      shotKey = 'opening_drone';
-      shotLabel = 'Abertura · Serra da Mantiqueira';
-      const p = THREE.MathUtils.clamp(videoTime / Math.max(0.5, openingEnd), 0, 1);
-      const dist = THREE.MathUtils.lerp(isPortrait ? 32 : 26, isPortrait ? 17 : 13, p);
-      this._desiredPos
-        .copy(this._sleighPos)
-        .addScaledVector(this._forward, -dist)
-        .addScaledVector(this._right, THREE.MathUtils.lerp(16, 5.5, p));
-      this._desiredPos.y += THREE.MathUtils.lerp(14, 5.2, p);
-      this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, 8);
-      targetFov = 54 + fovBoost;
-    } else if (inFinale) {
-      shotKey = 'finale_orbit';
-      shotLabel = 'Grande Finale · Agulhas Negras';
-      const orbitAng = (videoTime - finaleStart) * 0.9;
-      const r = isPortrait ? 20 : 15;
-      this._desiredPos.set(
-        this._sleighPos.x + Math.cos(orbitAng) * r,
-        this._sleighPos.y + 6.5,
-        this._sleighPos.z + Math.sin(orbitAng) * r
-      );
-      this._desiredLook.copy(this._sleighPos);
-      this._desiredLook.y += 1.2;
-      targetFov = 56 + fovBoost;
-    } else if (focusDelivery) {
-      const house = houses.find((h) => h.id === focusDelivery!.houseId);
-      shotKey = `delivery_${focusDelivery.houseId}`;
-      shotLabel = `Entrega · ${focusDelivery.neighborhood}`;
-      if (house) {
-        const winStart = focusDelivery.launchTime - 0.55;
-        const winSpan = Math.max(1.2, focusDelivery.t + 1.65 - winStart);
-        const dp = THREE.MathUtils.clamp((flightTime - winStart) / winSpan, 0, 1);
-        if (dp < 0.44) {
-          const sub = dp / 0.44;
-          this._desiredPos
-            .copy(this._sleighPos)
-            .addScaledVector(this._forward, -10.5)
-            .addScaledVector(this._right, 7.5);
-          this._desiredPos.y += 5.5;
-          this._desiredLook.lerpVectors(this._sleighPos, house.yardCenter, sub * 0.88);
-          targetFov = 56 + fovBoost;
-        } else {
-          const sub = (dp - 0.44) / 0.56;
-          this._sideVec.set(-house.frontDir.z, 0, house.frontDir.x);
-          const dist = THREE.MathUtils.lerp(isPortrait ? 10.5 : 8.5, isPortrait ? 6.4 : 4.8, sub);
-          const sway = Math.sin(sub * Math.PI) * 2.2;
-          this._desiredPos
-            .copy(house.yardCenter)
-            .addScaledVector(house.frontDir, dist)
-            .addScaledVector(this._sideVec, sway);
-          this._desiredPos.y = house.position.y + THREE.MathUtils.lerp(4.2, 2.8, sub);
-          this._desiredLook.copy(house.yardCenter);
-          this._desiredLook.y = house.position.y + 2.35;
-          targetFov = 46 + (isPortrait ? 6 : 0);
-        }
+    // Safe chase fallback if a scenic position is blocked by terrain/houses.
+    const forward = keyframeForward(kf);
+    const fallbackPos = new THREE.Vector3(kf.x, kf.y + 5, kf.z)
+      .addScaledVector(forward, -14)
+      .addScaledVector(new THREE.Vector3(-forward.z, 0, forward.x), 4);
+    const fallbackLook = new THREE.Vector3(kf.x, kf.y + 0.8, kf.z);
+    const safe = ensureCameraSafe(
+      pose.position,
+      pose.lookAt,
+      world,
+      fallbackPos,
+      fallbackLook,
+      {
+        checkLineOfSight:
+          !segment.shot.type.startsWith('broll-') &&
+          !segment.shot.type.startsWith('establishing-'),
       }
-    } else if (activeRoll) {
-      shotKey = `roll_${Math.round(activeRoll.t * 10)}`;
-      shotLabel = 'Manobra · Giro 360°';
-      const prog = THREE.MathUtils.clamp((flightTime - (activeRoll.t - 0.4)) / 1.65, 0, 1);
-      this._desiredPos
-        .copy(this._sleighPos)
-        .addScaledVector(this._forward, THREE.MathUtils.lerp(8.5, -9.5, prog))
-        .addScaledVector(this._right, isPortrait ? 8.2 : 6.8);
-      this._desiredPos.y += 2.2;
-      this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, -1.0);
-      targetFov = 55 + fovBoost;
-    } else if (activeRing) {
-      shotKey = `ring_${activeRing.targetId ?? Math.round(activeRing.t)}`;
-      shotLabel = 'Portal Estelar';
-      this._desiredPos
-        .copy(this._sleighPos)
-        .addScaledVector(this._forward, isPortrait ? -13.0 : -10.5)
-        .addScaledVector(this._right, 4.5);
-      this._desiredPos.y += 3.2;
-      this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, 12);
-      targetFov = 64 + fovBoost;
-    } else {
-      const angleSlot = Math.floor((videoTime - openingEnd) / 3.6) % 4;
-      const slotProg = ((videoTime - openingEnd) % 3.6) / 3.6;
+    );
 
-      if (angleSlot === 0) {
-        shotKey = `chase_${Math.floor(videoTime / 3.6)}`;
-        shotLabel = 'Perseguição Aérea';
-        const side = Math.sin(videoTime * 0.4) * 3.5;
-        this._desiredPos
-          .copy(this._sleighPos)
-          .addScaledVector(this._forward, isPortrait ? -14.5 : -11.5)
-          .addScaledVector(this._right, side);
-        this._desiredPos.y += isPortrait ? 4.8 : 3.8;
-        this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, 10);
-        targetFov = (kf.isBoosting ? 68 : 60) + fovBoost;
-      } else if (angleSlot === 1) {
-        shotKey = `front_${Math.floor(videoTime / 3.6)}`;
-        shotLabel = 'Ângulo das Renas';
-        const lateral = isPortrait ? 4.8 : 5.5;
-        this._desiredPos
-          .copy(this._sleighPos)
-          .addScaledVector(this._forward, isPortrait ? 13.5 : 11.5)
-          .addScaledVector(this._right, THREE.MathUtils.lerp(-lateral, lateral, slotProg));
-        this._desiredPos.y += 2.6;
-        this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, -2.5);
-        targetFov = 52 + fovBoost;
-        instantCut = true;
-      } else if (angleSlot === 2) {
-        shotKey = `wing_${Math.floor(videoTime / 3.6)}`;
-        shotLabel = 'Rasante na Serra';
-        const sideDir = Math.floor(videoTime / 7.2) % 2 === 0 ? 1 : -1;
-        this._desiredPos
-          .copy(this._sleighPos)
-          .addScaledVector(this._forward, THREE.MathUtils.lerp(-6, 4, slotProg))
-          .addScaledVector(this._right, sideDir * (isPortrait ? 11.5 : 9.5));
-        this._desiredPos.y += 2.4 + Math.sin(slotProg * Math.PI) * 2.5;
-        this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, -1.5);
-        targetFov = 56 + fovBoost;
-        instantCut = true;
-      } else {
-        shotKey = `high_${Math.floor(videoTime / 3.6)}`;
-        shotLabel = 'Voo Panorâmico';
-        this._desiredPos
-          .copy(this._sleighPos)
-          .addScaledVector(this._forward, isPortrait ? -19 : -16)
-          .addScaledVector(this._right, -8.5);
-        this._desiredPos.y += 9.5;
-        this._desiredLook.copy(this._sleighPos).addScaledVector(this._forward, 9);
-        targetFov = 58 + fovBoost;
-        instantCut = true;
+    const isCut = forceCut || !this.initialized || segmentIndex !== this.lastSegmentIndex;
+
+    if (isCut) {
+      this.camPos.copy(safe.position);
+      this.camLook.copy(safe.lookAt);
+      this.camFov = pose.fov;
+      this.camRoll = pose.roll;
+    } else {
+      const lambda = dampingFor(segment.shot.type);
+      this.camPos.x = THREE.MathUtils.damp(this.camPos.x, safe.position.x, lambda, dtVideo);
+      this.camPos.y = THREE.MathUtils.damp(this.camPos.y, safe.position.y, lambda, dtVideo);
+      this.camPos.z = THREE.MathUtils.damp(this.camPos.z, safe.position.z, lambda, dtVideo);
+      this.camLook.x = THREE.MathUtils.damp(this.camLook.x, safe.lookAt.x, lambda + 1.5, dtVideo);
+      this.camLook.y = THREE.MathUtils.damp(this.camLook.y, safe.lookAt.y, lambda + 1.5, dtVideo);
+      this.camLook.z = THREE.MathUtils.damp(this.camLook.z, safe.lookAt.z, lambda + 1.5, dtVideo);
+      this.camFov = THREE.MathUtils.damp(this.camFov, pose.fov, 7, dtVideo);
+      this.camRoll = THREE.MathUtils.damp(this.camRoll, pose.roll, 9, dtVideo);
+    }
+
+    this.initialized = true;
+    this.lastSegmentIndex = segmentIndex;
+
+    let activeDelivery: DeliveryRecord | null = null;
+    for (let i = plan.deliveries.length - 1; i >= 0; i--) {
+      const d = plan.deliveries[i];
+      if (flightTime >= d.launchTime && flightTime <= d.t + 2.1) {
+        activeDelivery = d;
+        break;
       }
     }
 
-    const shotChanged = shotKey !== this.lastShotKey;
-    if (!this.initialized || forceCut || (shotChanged && instantCut)) {
-      this.camPos.copy(this._desiredPos);
-      this.camLook.copy(this._desiredLook);
-      this.camFov = targetFov;
-      this.initialized = true;
-    } else {
-      const damp = focusDelivery ? 7.5 : 6.2;
-      this.camPos.x = THREE.MathUtils.damp(this.camPos.x, this._desiredPos.x, damp, dtVideo);
-      this.camPos.y = THREE.MathUtils.damp(this.camPos.y, this._desiredPos.y, damp, dtVideo);
-      this.camPos.z = THREE.MathUtils.damp(this.camPos.z, this._desiredPos.z, damp, dtVideo);
-      this.camLook.x = THREE.MathUtils.damp(this.camLook.x, this._desiredLook.x, damp + 2, dtVideo);
-      this.camLook.y = THREE.MathUtils.damp(this.camLook.y, this._desiredLook.y, damp + 2, dtVideo);
-      this.camLook.z = THREE.MathUtils.damp(this.camLook.z, this._desiredLook.z, damp + 2, dtVideo);
-      this.camFov = THREE.MathUtils.damp(this.camFov, targetFov, 5.5, dtVideo);
-    }
-    this.lastShotKey = shotKey;
+    const baseLabel = SHOT_LABELS[segment.shot.type] ?? 'Câmera Cinematográfica';
+    const shotLabel =
+      activeDelivery && segment.shot.kind === 'delivery'
+        ? `${baseLabel} · ${activeDelivery.neighborhood}`
+        : baseLabel;
 
     return {
       position: this.camPos,
       lookAt: this.camLook,
       fov: this.camFov,
+      roll: this.camRoll,
       shotLabel,
-      activeDelivery: activeCaption,
+      activeDelivery,
+      isBroll: segment.shot.kind === 'broll',
     };
   }
 }

@@ -760,7 +760,8 @@ export class ChristmasAudio {
 
   public async renderOfflineSoundtrack(
     videoDuration: number,
-    deliveryCues: Array<{ launchVideoT: number; landVideoT: number; isPerfect: boolean }>
+    deliveryCues: Array<{ launchVideoT: number; landVideoT: number; isPerfect: boolean }>,
+    barDuration = 1.92
   ): Promise<AudioBuffer | null> {
     if (this.muted) return null;
     const OfflineCtx =
@@ -821,7 +822,7 @@ export class ChristmasAudio {
     windSrc.start(0);
     windSrc.stop(videoDuration);
 
-    const stepDur = 0.24;
+    const stepDur = Math.max(0.12, barDuration / 8);
     let stepIdx = 0;
     for (let t = 0.05; t < videoDuration - 0.25; t += stepDur) {
       const bar = Math.floor(stepIdx / 8) % 16;

@@ -25,9 +25,10 @@ O jogador pode cumprir a jornada de entregas manuais para as **14 casinhas ilumi
 ### 3. Estúdio de Vídeo HD 30fps (16:9 e 9:16)
 * **Acesso a qualquer momento:** Disponível pelo botão **Estúdio** na barra superior durante o voo, pelo menu de Pausa ou automaticamente ao concluir as 14 entregas.
 * **Replay Determinístico:** Todo o percurso (posição, atitude, giros 360°, lançamentos e entregas) é gravado em memória a passo fixo para ser re-renderizado com qualidade máxima em **30 fps reais**.
-* **Direção Cinematográfica Automática:** Alterna planos dinâmicos (*Abertura Panorâmica*, *Perseguição Épica*, *Mergulho da Entrega*, *Manobra · Giro 360°*, *Portal Estelar*, *Travelling Lateral* e *Plano da Varanda*).
-* **Controle de Ritmo:** Opções de duração **15s**, **30s**, **45s**, **1m** ou **Tudo**. Todo o movimento é preservado em **1,0x (velocidade real)**; em voos longos, o diretor monta automaticamente um compacto com cortes de destaques, nunca aceleração.
-* **Pipeline MP4 + Fallback:** Usa `WebCodecs` (`H.264` + `AAC`) com `mp4-muxer` para gerar `.mp4` em `1280×720` (`16:9`) ou `720×1280` (`9:16`), com fallback automático para `MediaRecorder` caso o navegador não suporte WebCodecs.
+* **Direção Cinematográfica com 20+ tipos de plano:** O diretor escolhe entre **nível do chão** (*ground pass*, *river skim*, *forest corridor*, *ground sky*), **drone** (*orbit*, *reveal*, *top-down*), **perseguição**, **frontal**, **travelling lateral**, **câmera na asa**, **1ª pessoa**, **teleobjetiva**, **portal estelar**, **paraquedas do presente**, **varanda da criança** e **grande finale**. Cada corte respeita os momentos de entrega e a grade musical.
+* **Controle de Ritmo:** Opções de duração **15s**, **30s**, **45s**, **1m** ou **Tudo**, com duração final **exata** (15,000 s / 30,000 s etc.). Todo o movimento é preservado em **1,0x (velocidade real)**; em voos longos, o diretor monta um compacto cronológico de destaques, nunca aceleração. Voos curtos são preenchidos com planos reais de paisagem (B-roll), sem congelar nem desacelerar o jogo.
+* **Áudio AAC garantido no iPhone:** O pipeline usa `WebCodecs` (`H.264` + `AAC`) quando o navegador expõe `AudioEncoder`. Em iPhones com iOS anterior ao Safari 26 — onde só o vídeo existe no WebCodecs — o áudio é codificado por um **encoder AAC-LC em WebAssembly** carregado sob demanda, e o MP4 final é validado para garantir a trilha `soun`. Se nenhum caminho de áudio existir, o app avisa em vez de entregar um vídeo mudo.
+* **Pipeline MP4 + Fallback:** Empacota `.mp4` em `1280×720` (`16:9`) ou `720×1280` (`9:16`) via `mp4-muxer`, com validação de trilhas e fallback para `MediaRecorder` caso o navegador não suporte WebCodecs de vídeo.
 * **Apoio Opcional via PIX:** Durante a renderização frame a frame do vídeo, exibe um bloco integrado com QR Code PIX estático (EMV) opcional para ajudar a manter a hospedagem e evolução independente do projeto.
 
 ### 4. Trilha Sonora Estrelada Procedural (Web Audio API)
@@ -89,8 +90,12 @@ O jogador pode cumprir a jornada de entregas manuais para as **14 casinhas ilumi
     │   ├── BrazilWorldBuilder.ts     # Terreno, rio, floresta, casinhas, vaga-lumes e portais
     │   └── SleighBuilder.ts          # Trenó, Papai Noel, presentes, 4 renas e rastro estelar
     ├── video/
-    │   ├── CinematicDirector.ts      # Timeline sempre 1.0x, cortes de destaques e câmeras
-    │   └── Mp4Encoder.ts             # Pipeline WebCodecs H.264/AAC + mp4-muxer
+    │   ├── EditPlan.ts               # Timeline exata, grade musical, 1.0x e shot planner
+    │   ├── CameraRigs.ts             # 20+ rigs (chão, drone, frontal, POV, portal...)
+    │   ├── CameraSafety.ts           # Terreno, casas e linha de visão
+    │   ├── CinematicDirector.ts      # Orquestração dos planos, cortes e damping
+    │   ├── AacTrackEncoder.ts        # AAC WebCodecs + fallback WASM (iOS < 26)
+    │   └── Mp4Encoder.ts             # Pipeline H.264/AAC + validação de trilhas
     ├── utils/
     │   └── pix.ts                    # Gerador de payload PIX estático (EMV + CRC16)
     └── components/
@@ -154,3 +159,23 @@ A partir desse momento:
 * Cada `git push` em `main` gera automaticamente um novo deploy em produção na CDN global da Cloudflare (`*.pages.dev` ou domínio próprio).
 * Cada Pull Request ganha automaticamente uma URL de preview isolada.
 * Os arquivos `public/_headers` e `public/_redirects` aplicam cache otimizado para `/assets/*` (modelos FBX/GLB e texturas) e fallback SPA.
+
+---
+
+## Testes Automatizados
+
+O plano de edição (duração exata, 1,0x, cobertura cronológica, mix de planos e cues de áudio) é validado por testes unitários:
+
+```bash
+npm test
+```
+
+O CI do GitHub executa `npm run lint`, `npm test` e `npm run build` em todo push/PR para `main`.
+
+---
+
+## Créditos e Licenças
+
+O encoder AAC de fallback usa `@audio/encode-aac` (MIT + LGPL-2.1-or-later, com o encoder AAC do FFmpeg em WebAssembly). O pacote é carregado sob demanda apenas em navegadores sem `AudioEncoder` nativo. Consulte [`docs/THIRD_PARTY_NOTICES.md`](docs/THIRD_PARTY_NOTICES.md) para os detalhes de licença e a fonte correspondente.
+
+Os modelos 3D CC0 e a arte de capa estão em `public/assets/` e mantêm suas licenças originais.

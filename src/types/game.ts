@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { AudioTrackStatus } from '../video/AacTrackEncoder';
 
 export type GamePhase = 'welcome' | 'playing' | 'paused' | 'studio' | 'finished';
 
@@ -54,6 +55,13 @@ export interface DeliveredMemory {
   isPerfect: boolean;
 }
 
+export interface WorldLandmark {
+  id: string;
+  kind: 'peak' | 'waterfall' | 'bridge' | 'lake' | 'village';
+  position: THREE.Vector3;
+  radius: number;
+}
+
 export interface FlightKeyframe {
   t: number;
   x: number;
@@ -106,6 +114,10 @@ export interface VideoExportState {
   fileName: string;
   mimeType: string;
   errorMessage: string | null;
+  /** Which AAC path produced the soundtrack; 'unavailable' means the file is silent. */
+  audioStatus: AudioTrackStatus;
+  audioTracks: number;
+  videoTracks: number;
 }
 
 export interface FlightInput {

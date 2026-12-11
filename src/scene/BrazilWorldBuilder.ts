@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
-import { CollectibleStar, DeliveryRecord, FlightEvent, HouseTarget, StarRing, WishType } from '../types/game';
+import { CollectibleStar, DeliveryRecord, FlightEvent, HouseTarget, StarRing, WishType, WorldLandmark } from '../types/game';
 import { ProceduralTextureSet } from './ProceduralMaterials';
 import { ChristmasAssetBundle } from './ChristmasAssetLoader';
 
@@ -62,6 +62,7 @@ export interface BrazilWorld {
   circuitCurve: THREE.CatmullRomCurve3;
   circuitPoints: THREE.Vector3[];
   houses: HouseTarget[];
+  landmarks: WorldLandmark[];
   starRings: StarRing[];
   collectibleStars: CollectibleStar[];
   attachExternalWorldAssets: (assets: ChristmasAssetBundle) => void;
@@ -2853,11 +2854,54 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
     }
   };
 
+  const getTerrainHeight = (x: number, z: number): number => {
+    const baseH = getMantiqueiraHeight(x, z);
+    const dPeak = Math.hypot(x + 95, z + 150);
+    if (dPeak < 110) {
+      return baseH + Math.exp(-Math.pow(dPeak / 50, 2)) * 54;
+    }
+    return baseH;
+  };
+
+  const landmarks: WorldLandmark[] = [
+    {
+      id: 'agulhas-negras',
+      kind: 'peak',
+      position: new THREE.Vector3(-95, getTerrainHeight(-95, -150) + 10, -150),
+      radius: 150,
+    },
+    {
+      id: 'cachoeira-veu-de-prata',
+      kind: 'waterfall',
+      position: new THREE.Vector3(-32, getTerrainHeight(-32, -62) + 3.5, -62),
+      radius: 70,
+    },
+    {
+      id: 'ponte-rio-das-pedras',
+      kind: 'bridge',
+      position: new THREE.Vector3(110, 9.2, 95),
+      radius: 70,
+    },
+    {
+      id: 'lagoa-do-vale',
+      kind: 'lake',
+      position: new THREE.Vector3(110, 4.9, 95),
+      radius: 85,
+    },
+    {
+      id: 'vale-da-mantiqueira',
+      kind: 'village',
+      position: new THREE.Vector3(0, 12, 0),
+      radius: 320,
+    },
+  ];
+
   return {
     root,
     circuitCurve,
     circuitPoints,
     houses,
+    landmarks,
     starRings,
     collectibleStars,
     attachExternalWorldAssets,
@@ -2866,14 +2910,7 @@ export function buildBrazilChristmasWorld(textures: ProceduralTextureSet): Brazi
     setStudioShadowMode,
     setFreeFlightVisuals,
     setHighlightedRingId,
-    getTerrainHeight: (x: number, z: number) => {
-      const baseH = getMantiqueiraHeight(x, z);
-      const dPeak = Math.hypot(x + 95, z + 150);
-      if (dPeak < 110) {
-        return baseH + Math.exp(-Math.pow(dPeak / 50, 2)) * 54;
-      }
-      return baseH;
-    },
+    getTerrainHeight,
     spawnFirework,
     update,
     resetTargets,

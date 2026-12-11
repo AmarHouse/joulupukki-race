@@ -76,24 +76,39 @@ Constrói proceduralmente um vale circular (~2,4 km de circuito) representando a
 
 ## 5. Estúdio de Vídeo HD 30fps (`src/video/` + `GameCanvas.tsx`)
 
-### `CinematicDirector.ts`
-Responsável por transformar qualquer duração de voo em um vídeo de **15s, 30s, 45s, 1m ou Tudo**, preservando sempre o movimento em **1,0x (tempo real)**:
+### `EditPlan.ts` — Timeline exata e shot planner
+Transforma o replay em um plano de edição determinístico antes de renderizar qualquer quadro:
 
-1. **Modo `Tudo` (`full`)**: Reproduz 100% do percurso em **1,0x**.
-2. **Presets curtos (`15s`–`60s`)**:
-   * Se o voo couber no preset: reproduz o percurso inteiro em **1,0x**, seguido do finale.
-   * Se o voo for mais longo: ativa **Montagem de Destaques (*Highlight Montage*)** com janelas cronológicas priorizando entregas, giros 360°, portais estelares e manobras. A duração é reduzida somente por cortes; nenhum clipe sofre aceleração ou câmera lenta.
-3. **Planos de Câmera Dinâmicos**:
-   * `Abertura Panorâmica`, `Perseguição Épica`, `Travelling Lateral`, `Mergulho da Entrega`, `Plano da Varanda`, `Manobra · Giro 360°` e `Portal Estelar`.
-   * Na primeira atualização após um corte (`isJumpCut`), a câmera e a posição do rastro estelar saltam instantaneamente sem interpolação residual.
+* **Duração exata:** `15s`, `30s`, `45s`, `60s` ou `Tudo` (= voo + 2,2 s de finale). O arquivo final tem exatamente a duração escolhida, validada em testes.
+* **Grade musical de 1,875 s:** 8 compassos = 15 s, 16 = 30 s, 24 = 45 s, 32 = 60 s. Os cortes caem nos compassos da trilha.
+* **Invariante 1,0x:** em todo segmento de gameplay, `flightSpan === videoSpan`. Nunca há aceleração, câmera lenta ou frame congelado.
+* **Cobertura:** voos longos viram um compacto cronológico que percorre o percurso inteiro. Voos curtos são preenchidos com B-roll real de paisagem (pico, rio, casinhas, vale), não com o jogo parado.
+* **Gramática de planos:** reveal → entrega → ação → cenário → chão, com no máximo ~25% de entregas e sem repetir o mesmo tipo em sequência. Entregas usam janela protegida de 2 compassos entre lançamento e pouso.
+
+### `CameraRigs.ts` — 20+ tipos de câmera
+Cada rig devolve pose, FOV e roll em função do tempo do plano:
+
+* **Chão:** `ground-pass`, `ground-sky`, `ridge-tele`, `river-skim`, `forest-corridor`, `delivery-kid`.
+* **Aéreos:** `chase`, `front`, `side-dolly`, `wing-mount`, `pov`, `drone-orbit`, `drone-reveal`, `top-down`.
+* **Ação:** `roll-arc`, `portal-flythrough`, `delivery-approach`, `delivery-drop`, `finale-orbit`.
+* **B-roll:** `broll-peak`, `broll-river`, `broll-houses`, `broll-village`.
+
+### `CameraSafety.ts`
+Garante 1,15 m de folga sobre o terreno, afasta a câmera das casas e testa a linha de visão. Se um plano de chão ficar obstruído, o diretor troca automaticamente por uma perseguição segura.
+
+### `CinematicDirector.ts`
+Orquestra o plano: encontra o segmento, avalia o rig, aplica corte seco na troca de plano (sem interpolação residual), damping apenas dentro do plano e roll de câmera para giros/curvas. O primeiro quadro de cada corte é exato.
+
+### `AacTrackEncoder.ts` + `Mp4Encoder.ts`
+* **Vídeo:** `VideoEncoder` H.264 a 8 Mbps, 30.000 fps, com `fastStart` por espaço reservado (não segura o arquivo inteiro na memória do iPhone).
+* **Áudio nativo:** `AudioEncoder` AAC-LC quando disponível (Chromium, Safari 26+).
+* **Fallback iOS:** `@audio/encode-aac` (FFmpeg AAC-LC em WASM, ~560 KB carregado sob demanda) → ADTS convertido para frames AAC crus + `AudioSpecificConfig` → `mp4-muxer.addAudioChunkRaw`.
+* **Validação:** depois de `finalize()`, o MP4 é parseado (`moov`/`trak`/`hdlr`) para contar trilhas `vide` e `soun`. O Estúdio só mostra "pronto" com o selo correto de áudio; se a trilha sumir, exibe aviso em vez de entregar um vídeo mudo.
 
 ### `Mp4Encoder.ts`
-* **Caminho Principal (WebCodecs + `mp4-muxer`)**:
-  * Configura `VideoEncoder` H.264 (`avc1.640028` e fallbacks) em **`1280×720` (`16:9`)** ou **`720×1280` (`9:16`)** a exatos **30.000 fps** (`8 Mbps`).
-  * Renderiza cada quadro off-screen com compositor WebGL dedicado + vinhetas, título de abertura, *lower-thirds* das entregas e card final em `CanvasRenderingContext2D`, sem dividir GPU com a visualização ao vivo.
-  * Codifica a trilha estéreo pré-renderizada via `AudioEncoder` (`mp4a.40.2`, AAC `128 kbps`, `44.1 kHz`) e empacota com `fastStart: 'in-memory'`.
-* **Fallback (`MediaRecorder`)**:
-  * Caso o navegador não disponha de WebCodecs H.264/AAC, grava o stream do canvas exportado em tempo controlado junto com `MediaStreamAudioDestinationNode`.
+* **Composição de cada quadro:** `VideoEncoder` H.264 (`avc1.640028` e fallbacks) em **`1280×720` (`16:9`)** ou **`720×1280` (`9:16`)** a exatos **30.000 fps** (`8 Mbps`). Cada quadro é renderizado off-screen com compositor WebGL dedicado + vinhetas, título de abertura, *lower-thirds* das entregas e card final em `CanvasRenderingContext2D`.
+* **Memória:** `fastStart` reserva espaço para os chunks esperados em vez de manter o arquivo inteiro em memória — essencial para exportações de 60 s no iPhone.
+* **Fallback (`MediaRecorder`):** usado apenas se `VideoEncoder` H.264 não existir. Grava o stream do canvas exportado em tempo controlado e mescla a trilha de `MediaStreamAudioDestinationNode`, informando a UI se a trilha de áudio não estiver disponível.
 
 ---
 

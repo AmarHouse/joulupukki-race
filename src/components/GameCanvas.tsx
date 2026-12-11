@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { createProceduralTextures } from '../scene/ProceduralMaterials';
 import { buildJoulupukkiSleigh } from '../scene/SleighBuilder';
-import { buildBrazilChristmasWorld } from '../scene/BrazilWorldBuilder';
+import { buildBrazilChristmasWorld, getRiverDistance } from '../scene/BrazilWorldBuilder';
 import { ChristmasAssetBundle, loadChristmasAssets } from '../scene/ChristmasAssetLoader';
 import {
   advanceFixedTimestep,
@@ -14,11 +14,8 @@ import {
   MAX_SIMULATION_FRAME_DT,
 } from '../physics/FlightController';
 import { ChristmasAudio } from '../audio/ChristmasAudio';
-import {
-  buildReplayTimeline,
-  CinematicDirector,
-  sampleKeyframeAt,
-} from '../video/CinematicDirector';
+import { CinematicDirector } from '../video/CinematicDirector';
+import { buildEditPlan, sampleKeyframeAt, type WorldCues } from '../video/EditPlan';
 import { encodeCanvasToMp4, pickSupportedVideoConfig } from '../video/Mp4Encoder';
 import {
   CameraMode,
@@ -194,6 +191,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       fileName: 'joulupukki-natal-16x9.mp4',
       mimeType: 'video/mp4',
       errorMessage: null,
+      audioStatus: 'unavailable',
+      audioTracks: 0,
+      videoTracks: 0,
     };
 
     let bestTimeSeconds = loadBestTime();
@@ -308,6 +308,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       videoExportState.totalFrames = 0;
       videoExportState.shotLabel = '';
       videoExportState.errorMessage = null;
+      videoExportState.audioStatus = 'unavailable';
+      videoExportState.audioTracks = 0;
+      videoExportState.videoTracks = 0;
     };
 
     const startNewRun = (asFreeFlight = false) => {
@@ -426,13 +429,23 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
       const ctx2d = exportCanvas.getContext('2d');
       if (!ctx2d) return;
 
-      const timeline = buildReplayTimeline(
+      const worldCues: WorldCues = {
+        terrainHeight: (x, z) => world.getTerrainHeight(x, z),
+        riverDistance: getRiverDistance,
+        houses: world.houses,
+        rings: world.starRings,
+        landmarks: world.landmarks,
+      };
+
+      const plan = buildEditPlan(
         flight.keyframes,
         flight.deliveryEvents,
         flight.flightEvents,
-        durationPreset
+        durationPreset,
+        worldCues,
+        format
       );
-      const totalFrames = Math.max(fps * 4, Math.ceil(timeline.videoDuration * fps - 1e-9));
+      const totalFrames = Math.max(fps * 4, Math.ceil(plan.videoDuration * fps - 1e-9));
       const suffix = format === '16:9' ? '16x9-youtube' : '9x16-instagram';
       const durTag = durationPreset === 'full' ? 'completo' : durationPreset;
 
@@ -482,6 +495,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           camera.fov = prevFov;
           camera.updateProjectionMatrix();
           sleigh.santaGroup.visible = phase !== 'playing' || cameraMode !== 'pov';
+          sleigh.root.visible = true;
 
           world.setFreeFlightVisuals(freeFlightMode);
           world.resetTargets();
@@ -504,7 +518,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
         try {
           // Reset world cleanly for the cinematic replay
           sleigh.santaGroup.visible = true;
-          world.setFreeFlightVisuals(freeFlightMode || timeline.deliveries.length === 0);
+          sleigh.root.visible = true;
+          world.setFreeFlightVisuals(freeFlightMode || plan.deliveries.length === 0);
           world.resetTargets();
           sleigh.resetTrail();
           sleigh.setRemainingGiftRatio(1);
@@ -541,6 +556,10 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
           studioComposer.addPass(new OutputPass());
 
           const director = new CinematicDirector();
+          const titleEnd =
+            plan.segments[0]?.shot.kind === 'opening'
+              ? Math.min(2.1, plan.segments[0].videoEnd)
+              : Math.min(1.8, plan.videoDuration * 0.15);
           let prevFlightTime = 0;
           let prevSegIdx = -1;
           const appliedDeliveries = new Set<number>();
@@ -550,38 +569,41 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
 
           const renderStudioFrame = (frameIdx: number) => {
             const videoTime = frameIdx * dtVideo;
-            const segIdx = timeline.getSegmentIndexAt(videoTime);
-            const flightTime = timeline.mapVideoToFlightTime(videoTime);
-            const isJumpCut =
-              frameIdx === 0 || segIdx !== prevSegIdx || Math.abs(flightTime - prevFlightTime) > 1.2;
+            const segIdx = plan.getSegmentIndexAt(videoTime);
+            const segment = plan.segments[segIdx];
+            const frozen = segment?.freezeFlightTime !== undefined;
+            const hideSleigh = segment?.shot.kind === 'broll';
+            const flightTime = plan.mapVideoToFlightTime(videoTime);
+            const isJumpCut = frameIdx === 0 || segIdx !== prevSegIdx;
             const dtSim = isJumpCut
               ? dtVideo
               : Math.max(dtVideo, Math.min(0.14, flightTime - prevFlightTime));
             prevSegIdx = segIdx;
             prevFlightTime = flightTime;
 
-            const kf = sampleKeyframeAt(timeline.keyframes, flightTime);
+            const kf = sampleKeyframeAt(plan.keyframes, flightTime);
             _repPos.set(kf.x, kf.y, kf.z);
             _repEuler.set(kf.pitch, kf.yaw, kf.bank, 'YXZ');
             sleigh.root.position.copy(_repPos);
             sleigh.root.quaternion.setFromEuler(_repEuler);
+            sleigh.root.visible = !hideSleigh;
 
             _repEuler.set(kf.pitch, kf.yaw, 0, 'YXZ');
             _repFwd.set(0, 0, -1).applyEuler(_repEuler).normalize();
 
             if (isJumpCut) {
               sleigh.resetTrail();
-              world.syncReplayState(flightTime, timeline.deliveries, timeline.events, true);
+              world.syncReplayState(flightTime, plan.deliveries, plan.events, true);
               appliedDeliveries.clear();
-              for (const d of timeline.deliveries) {
+              for (const d of plan.deliveries) {
                 if (d.t <= flightTime) appliedDeliveries.add(d.houseId);
               }
               sleigh.setRemainingGiftRatio(
                 Math.max(0.08, 1 - appliedDeliveries.size / world.houses.length)
               );
             } else {
-              world.syncReplayState(flightTime, timeline.deliveries, timeline.events, false);
-              for (const d of timeline.deliveries) {
+              world.syncReplayState(flightTime, plan.deliveries, plan.events, false);
+              for (const d of plan.deliveries) {
                 if (d.t <= flightTime && !appliedDeliveries.has(d.houseId)) {
                   appliedDeliveries.add(d.houseId);
                   world.applyReplayDelivery(d.houseId, d.isPerfect);
@@ -592,7 +614,9 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
               }
             }
 
-            world.update(flightTime, dtSim, _repPos, true);
+            // B-roll/finale freeze the replay state but keep the world alive
+            // (water, fireflies and lights keep animating with video time).
+            world.update(frozen ? videoTime : flightTime, dtSim, _repPos, true);
             sleigh.updateAnimation(
               flightTime,
               kf.speedNorm,
@@ -607,10 +631,8 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
 
             const dir = director.evaluateCamera(
               videoTime,
-              flightTime,
-              kf,
-              timeline,
-              world.houses,
+              plan,
+              worldCues,
               format,
               dtVideo,
               isJumpCut
@@ -619,6 +641,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
             camera.updateProjectionMatrix();
             camera.position.copy(dir.position);
             camera.lookAt(dir.lookAt);
+            if (Math.abs(dir.roll) > 0.0001) camera.rotateZ(dir.roll);
 
             if (studioComposer) {
               studioComposer.render();
@@ -641,10 +664,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
             ctx2d.fillStyle = botGrad;
             ctx2d.fillRect(0, h * 0.82, w, h * 0.18);
 
-            // Opening title card (first 2.1s)
-            if (videoTime < 2.1) {
+            // Opening title card
+            if (videoTime < titleEnd) {
+              const fadeOut = Math.max(0.35, titleEnd * 0.22);
               const alpha =
-                videoTime < 0.35 ? videoTime / 0.35 : videoTime > 1.65 ? (2.1 - videoTime) / 0.45 : 1;
+                videoTime < 0.35
+                  ? videoTime / 0.35
+                  : videoTime > titleEnd - fadeOut
+                    ? (titleEnd - videoTime) / fadeOut
+                    : 1;
               ctx2d.save();
               ctx2d.globalAlpha = THREE.MathUtils.clamp(alpha, 0, 1);
               ctx2d.textAlign = 'center';
@@ -677,13 +705,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
             }
 
             // Finale end-card (last 2.1s)
-            if (videoTime > timeline.videoDuration - 2.1) {
-              const pEnd = Math.min(1, (videoTime - (timeline.videoDuration - 2.1)) / 0.55);
+            if (videoTime > plan.videoDuration - 2.1) {
+              const pEnd = Math.min(1, (videoTime - (plan.videoDuration - 2.1)) / 0.55);
               const subTitle =
-                timeline.deliveries.length >= 14
+                plan.deliveries.length >= 14
                   ? '14 Cartinhas Realizadas · Penedotrip.com.br'
-                  : timeline.deliveries.length > 0
-                    ? `${timeline.deliveries.length} Presentes Entregues · Penedotrip.com.br`
+                  : plan.deliveries.length > 0
+                    ? `${plan.deliveries.length} Presentes Entregues · Penedotrip.com.br`
                     : 'Voo Livre na Mantiqueira · Penedotrip.com.br';
               ctx2d.save();
               ctx2d.globalAlpha = pEnd;
@@ -691,7 +719,7 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
               ctx2d.fillStyle = '#fde047';
               ctx2d.font = `800 ${format === '16:9' ? 46 : 36}px sans-serif`;
               ctx2d.fillText(
-                timeline.deliveries.length > 0 ? 'Feliz Natal!' : 'Serra da Mantiqueira',
+                plan.deliveries.length > 0 ? 'Feliz Natal!' : 'Serra da Mantiqueira',
                 w * 0.5,
                 h * 0.84
               );
@@ -719,11 +747,15 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
             pushHudNow();
 
             const audioBuffer = await audio.renderOfflineSoundtrack(
-              timeline.videoDuration,
-              timeline.deliveryVideoCues
+              plan.videoDuration,
+              plan.deliveryVideoCues,
+              plan.barDuration
             );
 
-            const mp4Blob = await encodeCanvasToMp4({
+            const audioPreference =
+              new URLSearchParams(window.location.search).get('audio') === 'wasm' ? 'wasm' : 'auto';
+
+            const mp4 = await encodeCanvasToMp4({
               canvas: exportCanvas,
               width: w,
               height: h,
@@ -732,14 +764,36 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
               audioBuffer,
               onRenderFrame: renderStudioFrame,
               shouldCancel: () => disposed || cancelRecordingRequested,
+              audioPreference,
+              onPhase: (phase) => {
+                if (phase === 'audio') {
+                  videoExportState.shotLabel =
+                    audioPreference === 'wasm'
+                      ? 'Codificando áudio AAC (WASM)...'
+                      : 'Codificando áudio AAC...';
+                } else if (phase === 'finalizing') {
+                  videoExportState.shotLabel = 'Finalizando MP4...';
+                }
+                pushHudNow();
+              },
             });
 
-            if (mp4Blob && !cancelRecordingRequested && !disposed) {
-              videoExportState.videoUrl = URL.createObjectURL(mp4Blob);
+            if (mp4 && !cancelRecordingRequested && !disposed) {
+              videoExportState.videoUrl = URL.createObjectURL(mp4.blob);
               videoExportState.status = 'ready';
               videoExportState.progress = 1;
               videoExportState.currentFrame = totalFrames;
-              videoExportState.shotLabel = 'Vídeo MP4 HD 30fps pronto!';
+              videoExportState.audioStatus = mp4.audioStatus;
+              videoExportState.audioTracks = mp4.audioTracks;
+              videoExportState.videoTracks = mp4.videoTracks;
+              videoExportState.shotLabel =
+                mp4.audioTracks > 0
+                  ? 'Vídeo MP4 HD 30fps com áudio pronto!'
+                  : 'Vídeo MP4 HD 30fps pronto (sem áudio)!';
+              if (mp4.audioTracks === 0) {
+                videoExportState.errorMessage =
+                  'Este navegador não conseguiu codificar o áudio AAC. O vídeo foi gerado sem som.';
+              }
             } else {
               videoExportState.status = 'idle';
               videoExportState.progress = 0;
@@ -766,9 +820,17 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
 
           const stream = exportCanvas.captureStream(fps);
           const audioStream = audio.getAudioStream();
+          let mergedAudioTracks = 0;
           if (audioStream) {
-            audioStream.getAudioTracks().forEach((tr) => stream.addTrack(tr));
+            audioStream.getAudioTracks().forEach((tr) => {
+              if (tr.readyState === 'live') {
+                stream.addTrack(tr);
+                mergedAudioTracks++;
+              }
+            });
           }
+          videoExportState.audioTracks = mergedAudioTracks;
+          videoExportState.audioStatus = mergedAudioTracks > 0 ? 'native' : 'unavailable';
 
           const chunks: BlobPart[] = [];
           let recorder: MediaRecorder;
@@ -790,7 +852,13 @@ export const GameCanvas: React.FC<GameCanvasProps> = ({ onHudUpdate, onEngineRea
                 videoExportState.status = 'ready';
                 videoExportState.progress = 1;
                 videoExportState.currentFrame = totalFrames;
-                videoExportState.shotLabel = 'Vídeo HD pronto!';
+                videoExportState.videoTracks = 1;
+                videoExportState.shotLabel =
+                  mergedAudioTracks > 0 ? 'Vídeo HD pronto!' : 'Vídeo HD pronto (sem áudio)!';
+                if (mergedAudioTracks === 0) {
+                  videoExportState.errorMessage =
+                    'Este navegador não disponibilizou áudio para a gravação. O vídeo foi gerado sem som.';
+                }
               } else {
                 videoExportState.status = 'idle';
                 videoExportState.progress = 0;

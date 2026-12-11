@@ -17,6 +17,7 @@ import {
   QrCode,
   RotateCcw,
   RotateCw,
+  Share2,
   Smartphone,
   Sparkles,
   Star,
@@ -227,6 +228,36 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
     }
   };
 
+  const handleShareVideo = async () => {
+    const url = hud.videoExport.videoUrl;
+    if (!url) return;
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], hud.videoExport.fileName, {
+        type: blob.type || 'video/mp4',
+      });
+      if (navigator.share) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: 'Joulupukki Race',
+            text: 'Meu voo na Serra da Mantiqueira',
+          });
+          return;
+        } catch (err) {
+          if ((err as Error).name === 'AbortError') return;
+          // Unsupported file share: fall through to download.
+        }
+      }
+    } catch {
+      // Fetch/share failed: fall back to download.
+    }
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = hud.videoExport.fileName;
+    anchor.click();
+  };
+
   const starRating =
     hud.perfectCount >= 9 || hud.score >= 7000
       ? 3
@@ -236,6 +267,22 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
 
   const rollReady = hud.rollReadyRatio >= 0.99;
 
+  const audioBadge = (() => {
+    if (hud.videoExport.status === 'ready') {
+      if (hud.videoExport.audioStatus === 'unavailable') {
+        return {
+          label: 'Sem áudio',
+          cls: 'border-rose-400/40 bg-rose-950/60 text-rose-200',
+        };
+      }
+      return {
+        label: hud.videoExport.audioStatus === 'wasm' ? 'Áudio AAC · WASM' : 'Áudio AAC',
+        cls: 'border-emerald-400/40 bg-emerald-950/50 text-emerald-200',
+      };
+    }
+    return { label: 'Áudio AAC', cls: 'border-white/15 bg-white/5 text-slate-300' };
+  })();
+
   const renderVideoStudioBlock = () => (
     <div className="mt-4 rounded-xl border border-amber-300/25 bg-[#050d1d] p-3.5 text-left">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -243,9 +290,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
           <Film className="h-4 w-4 shrink-0" />
           <span>Estúdio de Vídeo HD · 30fps</span>
         </div>
-        <span className="text-[11px] font-medium text-slate-400">
-          Direção automática multi-ângulo
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span
+            className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${audioBadge.cls}`}
+          >
+            {audioBadge.label}
+          </span>
+          <span className="text-[11px] font-medium text-slate-400">
+            Direção multi-ângulo
+          </span>
+        </div>
       </div>
 
       <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-[#09152d] p-1">
@@ -485,6 +539,12 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
 
       {hud.videoExport.status === 'ready' && hud.videoExport.videoUrl && (
         <div className="mt-3 space-y-2.5">
+          {hud.videoExport.audioTracks === 0 && (
+            <div className="rounded-lg border border-rose-400/35 bg-rose-950/60 px-3 py-2 text-xs text-rose-200">
+              Este vídeo foi gerado <strong>sem trilha de áudio</strong>. Atualize o navegador ou
+              tente novamente em outro dispositivo.
+            </div>
+          )}
           <video
             key={hud.videoExport.videoUrl}
             src={hud.videoExport.videoUrl}
@@ -492,7 +552,7 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
             playsInline
             className="mx-auto max-h-60 w-auto rounded-lg border border-amber-300/30 bg-black"
           />
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             <a
               href={hud.videoExport.videoUrl}
               download={hud.videoExport.fileName}
@@ -501,6 +561,16 @@ export const GameHUD: React.FC<GameHUDProps> = ({ hud, engine }) => {
               <Download className="h-4 w-4 shrink-0" />
               <span>Baixar Vídeo HD</span>
             </a>
+            {typeof navigator !== 'undefined' && typeof navigator.share === 'function' && (
+              <button
+                type="button"
+                onClick={handleShareVideo}
+                className="flex min-h-[46px] items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-emerald-300/40 bg-emerald-950/50 px-4 py-2.5 text-xs font-bold text-emerald-200 transition-transform hover:bg-emerald-900/60 active:scale-95 sm:text-sm"
+              >
+                <Share2 className="h-4 w-4 shrink-0" />
+                <span>Compartilhar</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => engine?.startVideoRecording(videoFormat, durationPreset)}

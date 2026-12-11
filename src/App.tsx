@@ -50,6 +50,9 @@ const INITIAL_HUD: HudSnapshot = {
     fileName: 'joulupukki-natal-16x9.mp4',
     mimeType: 'video/mp4',
     errorMessage: null,
+    audioStatus: 'unavailable',
+    audioTracks: 0,
+    videoTracks: 0,
   },
 };
 
